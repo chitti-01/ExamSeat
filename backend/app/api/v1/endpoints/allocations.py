@@ -1,4 +1,4 @@
-"""FastAPI endpoints for Seating Allocations, Previews, Conflicts, Manual Adjustments, Audit Trail, and Policy Rules."""
+"""FastAPI endpoints for Seating Allocations, Previews, Approvals, Conflicts, Manual Adjustments, and Policy Rules."""
 
 from typing import Annotated
 import uuid
@@ -7,7 +7,10 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_roles
+from app.models.user import User
 from app.schemas.allocation import (
+    AllocationApproveRequest,
     AllocationAuditLogResponse,
     AllocationCommitRequest,
     AllocationConflictResponse,
@@ -16,6 +19,7 @@ from app.schemas.allocation import (
     AllocationPolicyRuleUpdate,
     AllocationPreviewRequest,
     AllocationPreviewResponse,
+    AllocationPublishRequest,
     AllocationReadinessRequest,
     AllocationReadinessResponse,
     AllocationRegenerateRequest,
@@ -57,6 +61,7 @@ def get_orchestrator() -> AllocationOrchestrator:
 def list_allocation_policies(
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"))],
 ) -> list[AllocationPolicyRuleResponse]:
     return service.list_policies(session)
 
@@ -71,8 +76,9 @@ def update_allocation_policy(
     payload: AllocationPolicyRuleUpdate,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))],
 ) -> AllocationPolicyRuleResponse:
-    return service.update_policy(session, rule_id, payload)
+    return service.update_policy(session, rule_id, payload, actor=actor)
 
 
 # ------------------------------------------------------------------ #
@@ -88,6 +94,7 @@ def update_allocation_policy(
 def get_allocation_stats(
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"))],
 ) -> AllocationStatsResponse:
     return service.get_stats(session)
 
@@ -101,6 +108,7 @@ def check_allocation_readiness(
     payload: AllocationReadinessRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> AllocationReadinessResponse:
     return service.check_readiness(session, payload)
 
@@ -114,6 +122,7 @@ def preview_allocation(
     payload: AllocationPreviewRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> AllocationPreviewResponse:
     return service.generate_preview(session, payload)
 
@@ -133,8 +142,9 @@ def create_allocation(
     payload: AllocationCreateRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.create_allocation(session, payload)
+    return service.create_allocation(session, payload, actor=actor)
 
 
 @router.get(
@@ -145,6 +155,7 @@ def create_allocation(
 def list_allocations(
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"))],
     examination_id: uuid.UUID | None = Query(default=None),
     examination_session_id: uuid.UUID | None = Query(default=None),
     allocation_type: AllocationType | None = Query(default=None),
@@ -172,6 +183,7 @@ def get_allocation(
     allocation_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"))],
 ) -> SeatingAllocationDetailResponse:
     return service.get_allocation(session, allocation_id)
 
@@ -179,18 +191,23 @@ def get_allocation(
 @router.get(
     "/{allocation_id}/rooms",
     response_model=list[RoomAllocationViewResponse],
-    summary="Retrieve room-wise bench and seat layout for a committed allocation",
+    summary="Retrieve room-wise bench and seat layout (INVIGILATOR scoped to assigned rooms)",
 )
 def get_allocation_rooms(
     allocation_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"))],
     include_empty_rooms: bool = Query(default=True),
 ) -> list[RoomAllocationViewResponse]:
+    allowed_rooms: set[uuid.UUID] | None = None
+    if actor.role == "INVIGILATOR":
+        allowed_rooms = {uuid.UUID(str(rid)) for rid in (actor.assigned_room_ids or [])}
     return service.get_allocation_rooms(
         session,
         allocation_id,
         include_empty_rooms=include_empty_rooms,
+        allowed_room_ids=allowed_rooms,
     )
 
 
@@ -203,6 +220,7 @@ def get_unallocated_students(
     allocation_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "VIEWER"))],
 ) -> list[UnallocatedStudentResponse]:
     return service.get_unallocated_students(session, allocation_id)
 
@@ -216,6 +234,7 @@ def list_allocation_conflicts(
     allocation_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "VIEWER"))],
     severity: str | None = Query(default=None),
     rule_id: str | None = Query(default=None),
     resolution_status: str | None = Query(default=None),
@@ -240,8 +259,9 @@ def update_allocation_conflict(
     payload: ConflictResolutionUpdateRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> AllocationConflictResponse:
-    return service.update_conflict(session, allocation_id, conflict_id, payload)
+    return service.update_conflict(session, allocation_id, conflict_id, payload, actor=actor)
 
 
 @router.post(
@@ -254,8 +274,39 @@ def commit_allocation(
     payload: AllocationCommitRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.commit_allocation(session, allocation_id, payload)
+    return service.commit_allocation(session, allocation_id, payload, actor=actor)
+
+
+@router.post(
+    "/{allocation_id}/approve",
+    response_model=SeatingAllocationDetailResponse,
+    summary="Approve a seating allocation (SUPER_ADMIN / EXAM_CONTROLLER only)",
+)
+def approve_allocation(
+    allocation_id: uuid.UUID,
+    payload: AllocationApproveRequest,
+    session: Annotated[Session, Depends(get_db)],
+    service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))],
+) -> SeatingAllocationDetailResponse:
+    return service.approve_allocation(session, allocation_id, payload, actor=actor)
+
+
+@router.post(
+    "/{allocation_id}/publish",
+    response_model=SeatingAllocationDetailResponse,
+    summary="Publish an APPROVED seating allocation (SUPER_ADMIN / EXAM_CONTROLLER only)",
+)
+def publish_allocation(
+    allocation_id: uuid.UUID,
+    payload: AllocationPublishRequest,
+    session: Annotated[Session, Depends(get_db)],
+    service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))],
+) -> SeatingAllocationDetailResponse:
+    return service.publish_allocation(session, allocation_id, payload, actor=actor)
 
 
 @router.patch(
@@ -268,8 +319,9 @@ def update_allocation_status(
     payload: AllocationStatusUpdateRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.update_status(session, allocation_id, payload)
+    return service.update_status(session, allocation_id, payload, actor=actor)
 
 
 @router.post(
@@ -283,8 +335,9 @@ def regenerate_allocation(
     payload: AllocationRegenerateRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.regenerate_allocation(session, allocation_id, payload)
+    return service.regenerate_allocation(session, allocation_id, payload, actor=actor)
 
 
 # ------------------------------------------------------------------ #
@@ -303,8 +356,9 @@ def add_manual_assignment(
     payload: ManualAssignmentCreateRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.add_manual_assignment(session, allocation_id, payload)
+    return service.add_manual_assignment(session, allocation_id, payload, actor=actor)
 
 
 @router.patch(
@@ -318,8 +372,9 @@ def move_assignment(
     payload: ManualAssignmentMoveRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.move_assignment(session, allocation_id, assignment_id, payload)
+    return service.move_assignment(session, allocation_id, assignment_id, payload, actor=actor)
 
 
 @router.delete(
@@ -333,8 +388,9 @@ def remove_assignment(
     payload: ManualAssignmentRemoveRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.remove_assignment(session, allocation_id, assignment_id, payload)
+    return service.remove_assignment(session, allocation_id, assignment_id, payload, actor=actor)
 
 
 @router.post(
@@ -347,8 +403,9 @@ def swap_assignments(
     payload: ManualAssignmentSwapRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"))],
 ) -> SeatingAllocationDetailResponse:
-    return service.swap_assignments(session, allocation_id, payload)
+    return service.swap_assignments(session, allocation_id, payload, actor=actor)
 
 
 @router.get(
@@ -360,5 +417,6 @@ def list_allocation_audit_logs(
     allocation_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[AllocationOrchestrator, Depends(get_orchestrator)],
+    _actor: Annotated[User, Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "VIEWER"))],
 ) -> list[AllocationAuditLogResponse]:
     return service.get_audit_logs(session, allocation_id)

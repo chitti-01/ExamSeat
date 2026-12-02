@@ -1,7 +1,7 @@
 # ExamSeat — Examination Seating Allocation Rules
 
-> **Current Status (Phase 4):** Deterministic regular & elective seating allocation engines, preview-before-commit workflow, policy governance (`allocation_policy_rules`), conflict detection, manual adjustments with audit trail, and versioned regeneration are implemented.
-> **Provisional Safeguard:** Any run executed while `V-01`–`V-10` remain `UNRESOLVED` is stamped **`PROVISIONAL — UNIVERSITY RULES NOT FULLY CONFIRMED`** and transitions to `REVIEW_REQUIRED`. Official Excel/PDF exports (`V-10`) remain deferred to Phase 5.
+> **Current Status (Phase 5 Finalized Architecture):** Deterministic regular & elective seating allocation engines, preview-before-commit workflow, policy governance (`allocation_policy_rules`), conflict detection, manual adjustments with audit trail, RBAC-gated Approval/Publishing workflow, manual edit lock on `PUBLISHED` runs, and 9 official PDF/Excel exports are implemented.
+> **Provisional Safeguard:** Any run executed while `V-01`–`V-10` remain `UNRESOLVED` is stamped **`PROVISIONAL — UNIVERSITY RULES NOT FULLY CONFIRMED`**, requires explicit `acknowledge_provisional=true` + reason before `APPROVED`, embeds provisional notices in every exported PDF/Excel artifact, and locks manual edits once `PUBLISHED` (`status=PUBLISHED` requires regenerating a new version for changes).
 
 ---
 

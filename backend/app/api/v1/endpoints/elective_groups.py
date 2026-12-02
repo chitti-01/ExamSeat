@@ -7,11 +7,23 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.common import PaginatedResponse
 from app.schemas.examination import ElectiveGroupCreate, ElectiveGroupResponse, ElectiveGroupUpdate
 from app.services.eligibility_service import EligibilityService
 
-router = APIRouter(prefix="/elective-groups", tags=["Elective Groups"])
+router = APIRouter(
+    prefix="/elective-groups",
+    tags=["Elective Groups"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_eligibility_service() -> EligibilityService:

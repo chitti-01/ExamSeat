@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   addManualAssignment,
+  approveAllocation,
   checkAllocationReadiness,
   commitAllocation,
   createAllocation,
@@ -15,6 +16,7 @@ import {
   fetchUnallocatedStudents,
   generateAllocationPreview,
   moveManualAssignment,
+  publishAllocation,
   regenerateAllocation,
   removeManualAssignment,
   swapAssignments,
@@ -238,6 +240,23 @@ export function useSwapAssignments(allocationId: string) {
   return useMutation({
     mutationFn: (payload: { assignment_a_id: string; assignment_b_id: string; reason: string; performed_by?: string }) =>
       swapAssignments(allocationId, payload),
+    onSuccess: () => invalidateAllocationQueries(queryClient, allocationId),
+  });
+}
+
+export function useApproveAllocation(allocationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { acknowledge_provisional?: boolean; reason?: string | null }) =>
+      approveAllocation(allocationId, payload),
+    onSuccess: () => invalidateAllocationQueries(queryClient, allocationId),
+  });
+}
+
+export function usePublishAllocation(allocationId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { reason?: string | null }) => publishAllocation(allocationId, payload),
     onSuccess: () => invalidateAllocationQueries(queryClient, allocationId),
   });
 }

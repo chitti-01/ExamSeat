@@ -1,6 +1,7 @@
 """Environment-driven application configuration."""
 
 from functools import lru_cache
+import secrets
 from typing import Literal
 from urllib.parse import quote_plus
 
@@ -39,6 +40,31 @@ class Settings(BaseSettings):
     import_temp_dir: str = "tmp/imports"
     import_max_file_size_mb: int = 10
     usn_patterns_json: str | None = None
+
+    # Authentication, RBAC & Reports configuration
+    auth_secret_key: str | None = None
+    auth_access_token_expire_minutes: int = 480
+    auth_login_rate_limit_attempts: int = 10
+    auth_login_rate_limit_window_seconds: int = 300
+    institution_name: str = "University Examination Cell (Configurable — V-10 Pending)"
+    reports_storage_dir: str = "tmp/reports"
+    bootstrap_admin_username: str | None = None
+    bootstrap_admin_email: str | None = None
+    bootstrap_admin_password: str | None = None
+
+    _dev_fallback_secret: str = secrets.token_urlsafe(48)
+
+    @property
+    def resolved_auth_secret(self) -> str:
+        """Resolve signing secret for JWT authentication without hardcoding production secrets."""
+        raw = self.auth_secret_key.strip() if self.auth_secret_key else ""
+        if raw:
+            if self.app_env == "production" and len(raw) < 32:
+                raise ValueError("AUTH_SECRET_KEY must be at least 32 characters in production.")
+            return raw
+        if self.app_env == "production":
+            raise ValueError("AUTH_SECRET_KEY environment variable is required in production.")
+        return self._dev_fallback_secret
 
     @property
     def cors_origins_list(self) -> list[str]:

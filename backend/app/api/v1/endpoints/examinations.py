@@ -7,6 +7,9 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import get_current_user, require_method_roles
+from app.models.user import User
+from app.services.audit_service import record_system_audit
 from app.schemas.common import PaginatedResponse
 from app.schemas.examination import (
     ExaminationCreate,
@@ -24,9 +27,17 @@ from app.schemas.examination import (
 )
 from app.services.examination_service import ExaminationService
 
-router = APIRouter(prefix="/examinations", tags=["Examinations"])
-sessions_router = APIRouter(prefix="/examination-sessions", tags=["Examination Sessions"])
-mappings_router = APIRouter(prefix="/examination-subjects", tags=["Examination Subjects"])
+_exam_rbac = [
+    Depends(
+        require_method_roles(
+            read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+            write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+        )
+    )
+]
+router = APIRouter(prefix="/examinations", tags=["Examinations"], dependencies=_exam_rbac)
+sessions_router = APIRouter(prefix="/examination-sessions", tags=["Examination Sessions"], dependencies=_exam_rbac)
+mappings_router = APIRouter(prefix="/examination-subjects", tags=["Examination Subjects"], dependencies=_exam_rbac)
 
 
 def get_examination_service() -> ExaminationService:
@@ -79,8 +90,19 @@ def create_examination(
     payload: ExaminationCreate,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[ExaminationService, Depends(get_examination_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> ExaminationResponse:
-    return service.create_examination(session, payload)
+    res = service.create_examination(session, payload)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="EXAMINATION_CREATED",
+        entity_type="examination",
+        entity_id=str(res.id),
+        new_value={"code": res.code, "name": res.name, "status": res.status},
+    )
+    session.commit()
+    return res
 
 
 @router.get("/{exam_id}", response_model=ExaminationResponse, summary="Get examination details")
@@ -98,8 +120,19 @@ def update_examination(
     payload: ExaminationUpdate,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[ExaminationService, Depends(get_examination_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> ExaminationResponse:
-    return service.update_examination(session, exam_id, payload)
+    res = service.update_examination(session, exam_id, payload)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="EXAMINATION_UPDATED",
+        entity_type="examination",
+        entity_id=str(res.id),
+        new_value={"code": res.code, "name": res.name, "status": res.status},
+    )
+    session.commit()
+    return res
 
 
 @router.post("/{exam_id}/archive", response_model=ExaminationResponse, summary="Safely archive an examination")
@@ -107,8 +140,19 @@ def archive_examination(
     exam_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[ExaminationService, Depends(get_examination_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> ExaminationResponse:
-    return service.archive_examination(session, exam_id)
+    res = service.archive_examination(session, exam_id)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="EXAMINATION_ARCHIVED",
+        entity_type="examination",
+        entity_id=str(res.id),
+        new_value={"status": res.status},
+    )
+    session.commit()
+    return res
 
 
 @router.delete("/{exam_id}", response_model=ExaminationDeleteResponse, summary="Delete examination without dependents")

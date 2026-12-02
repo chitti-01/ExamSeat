@@ -11,6 +11,27 @@ export class ApiError extends Error {
 }
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000").replace(/\/+$/, "");
+const TOKEN_STORAGE_KEY = "examseat_access_token";
+
+export function getStoredAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuthToken(token: string | null): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
 
 export function getApiBaseUrl(): string {
   return API_BASE_URL;
@@ -39,6 +60,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (!isFormData && options.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
+  const token = getStoredAuthToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
 
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -49,6 +74,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 
     const contentType = response.headers.get("content-type") ?? "";
     const body = contentType.includes("application/json") ? await response.json() : await response.text();
+
+    if (response.status === 401 && !path.startsWith("/api/v1/auth/login") && !path.startsWith("/api/v1/auth/bootstrap")) {
+      window.dispatchEvent(new CustomEvent("examseat:unauthorized"));
+    }
 
     if (!response.ok) {
       throw new ApiError(extractErrorMessage(response.status, body), response.status, body);
@@ -61,9 +90,18 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
 }
 
 export async function apiDownloadBlob(path: string): Promise<{ blob: Blob; filename: string }> {
+  const headers = new Headers();
+  const token = getStoredAuthToken();
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "GET",
+    headers,
   });
+  if (response.status === 401) {
+    window.dispatchEvent(new CustomEvent("examseat:unauthorized"));
+  }
   if (!response.ok) {
     throw new ApiError(`Download failed with status ${response.status}`, response.status);
   }

@@ -7,11 +7,23 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.common import PaginatedResponse
 from app.schemas.examination import SubjectCreate, SubjectResponse, SubjectUpdate
 from app.services.subject_service import SubjectService
 
-router = APIRouter(prefix="/subjects", tags=["Subjects"])
+router = APIRouter(
+    prefix="/subjects",
+    tags=["Subjects"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_subject_service() -> SubjectService:

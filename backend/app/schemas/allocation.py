@@ -134,6 +134,19 @@ class AllocationStatusUpdateRequest(BaseModel):
     reason: str | None = Field(default=None, max_length=1000)
 
 
+class AllocationApproveRequest(BaseModel):
+    """Approve an allocation run after reviewing conflicts and unresolved rules."""
+
+    acknowledge_provisional: bool = False
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class AllocationPublishRequest(BaseModel):
+    """Publish an APPROVED allocation run for examination distribution."""
+
+    reason: str | None = Field(default=None, max_length=1000)
+
+
 class ManualAssignmentCreateRequest(BaseModel):
     """Manually assign an unallocated eligible student into an empty active seat."""
 
@@ -326,6 +339,7 @@ class AllocationAuditLogResponse(BaseModel):
 
     id: uuid.UUID
     allocation_id: uuid.UUID
+    actor_user_id: uuid.UUID | None = None
     action: str
     entity_type: str
     entity_id: str | None = None
@@ -430,6 +444,8 @@ class SeatingAllocationSummaryResponse(BaseModel):
     created_by: str
     approved_by: str | None = None
     approved_at: datetime | None = None
+    published_by: str | None = None
+    published_at: datetime | None = None
     notes: str | None = None
     created_at: datetime
     updated_at: datetime

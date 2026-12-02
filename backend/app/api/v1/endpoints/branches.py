@@ -7,11 +7,23 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.branch import BranchCreate, BranchResponse, BranchUpdate
 from app.schemas.common import PaginatedResponse
 from app.services.branch_service import BranchService
 
-router = APIRouter(prefix="/branches", tags=["Branches"])
+router = APIRouter(
+    prefix="/branches",
+    tags=["Branches"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_branch_service() -> BranchService:

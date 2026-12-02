@@ -21,9 +21,9 @@
 - Full frontend Allocation Wizard, Room Seat Visualizer, Conflict Management, Policy Rules Panel (`SettingsPage`), and live Dashboard integration.
 - **University Rule Checklist:** See [`UNIVERSITY_SEATING_RULE_CONFIRMATION.md`](./UNIVERSITY_SEATING_RULE_CONFIRMATION.md) — rules `V-01` through `V-10` remain `UNRESOLVED`.
 
-## Phase 5: Official Reports & Exports (Excel & PDF) *(Next)*
-**Prerequisites:** Confirmation of official university templates (`V-10`).
-- OpenPyXL Excel room-wise seating exports and ReportLab printable PDF hall notices & invigilator charts.
-
-## Phase 6: Authentication, Audit & Production Hardening
-- Role-based access control, audit logs, CI/CD, and production deployment hardening.
+## Phase 5: Official Reports, Authentication, RBAC, Security & Production Readiness *(Completed on `feature/final-production-readiness`)*
+- **Authentication & RBAC:** `scrypt` password hashing, HS256 JWT bearer tokens with `token_version` revocation, IP/username login rate limiting, initial `SUPER_ADMIN` bootstrap, 5-role enforcement (`SUPER_ADMIN`, `EXAM_CONTROLLER`, `ADMIN`, `INVIGILATOR`, `VIEWER`), and `INVIGILATOR` room-IDOR scoping (`a3b9c4e1f702`).
+- **Governance & Audit:** Allocation `APPROVE` (`acknowledge_provisional` gate when `is_provisional=True`), `PUBLISH` (`published_by`/`published_at` stamp + manual edit lock on `PUBLISHED` runs), and immutable global `system_audit_logs`.
+- **Official Reports:** 5 ReportLab Platypus PDFs (`room_seating_pdf`, `student_slips_pdf`, `invigilator_report_pdf`, `master_report_pdf`, `unallocated_report_pdf`) and 4 OpenPyXL Excel workbooks (`master_workbook_xlsx`, `room_workbook_xlsx`, `student_report_xlsx`, `invigilator_workbook_xlsx`) with provisional banners, text-safe `@` USN formatting, and formula-injection sanitization.
+- **Production Packaging & Documentation:** Multi-stage `backend/Dockerfile`, `frontend/Dockerfile` + `frontend/nginx.conf`, `infrastructure/docker-compose.prod.yml`, `.env.production.example`, security/system audits, benchmarks, deployment/backup guides, user guide, and handover documentation.
+- **External Dependencies Still Pending:** University confirmation of rules `V-01`–`V-10`, merge approval into `main`, and target host deployment.

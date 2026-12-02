@@ -4,7 +4,9 @@ import {
   CheckCircle2,
   History,
   Layers,
+  Lock,
   RefreshCw,
+  Send,
   ShieldAlert,
 } from "lucide-react";
 import { useState } from "react";
@@ -18,13 +20,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useOptionalAuth } from "@/context/AuthContext";
 import {
   useAddManualAssignment,
   useAllocationAudit,
   useAllocationConflicts,
   useAllocationDetail,
   useAllocationRooms,
+  useApproveAllocation,
   useMoveManualAssignment,
+  usePublishAllocation,
   useRegenerateAllocation,
   useRemoveManualAssignment,
   useSwapAssignments,
@@ -52,8 +57,10 @@ const STATUS_BADGE: Record<string, "success" | "warning" | "destructive" | "outl
 
 export function AllocationDetailView({ allocationId, initialTab = "overview" }: AllocationDetailViewProps) {
   const navigate = useNavigate();
+  const auth = useOptionalAuth();
   const [tab, setTab] = useState<DetailTab>(initialTab);
   const [statusReason, setStatusReason] = useState("");
+  const [acknowledgeProvisional, setAcknowledgeProvisional] = useState(true);
   const [regenReason, setRegenReason] = useState("");
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -65,6 +72,8 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
 
   const regenerateMutation = useRegenerateAllocation(allocationId);
   const statusMutation = useUpdateAllocationStatus(allocationId);
+  const approveMutation = useApproveAllocation(allocationId);
+  const publishMutation = usePublishAllocation(allocationId);
   const updateConflictMutation = useUpdateAllocationConflict(allocationId);
   const addAssignmentMutation = useAddManualAssignment(allocationId);
   const moveAssignmentMutation = useMoveManualAssignment(allocationId);
@@ -92,7 +101,7 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
     removeAssignmentMutation.isPending ||
     swapAssignmentsMutation.isPending;
 
-  const handleStatusChange = async (nextStatus: "APPROVED" | "ARCHIVED") => {
+  const handleStatusChange = async (nextStatus: "ARCHIVED") => {
     setBannerError(null);
     try {
       await statusMutation.mutateAsync({
@@ -104,6 +113,34 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
       setBannerError(err instanceof Error ? err.message : "Failed to update allocation status.");
     }
   };
+
+  const handleApproveRun = async () => {
+    setBannerError(null);
+    try {
+      await approveMutation.mutateAsync({
+        acknowledge_provisional: alloc.is_provisional ? acknowledgeProvisional : true,
+        reason: statusReason.trim() || null,
+      });
+      setStatusReason("");
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : "Failed to approve allocation.");
+    }
+  };
+
+  const handlePublishRun = async () => {
+    setBannerError(null);
+    try {
+      await publishMutation.mutateAsync({
+        reason: statusReason.trim() || null,
+      });
+      setStatusReason("");
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : "Failed to publish allocation.");
+    }
+  };
+
+  const canApproveOrPublish = !auth?.user || auth.hasRole("SUPER_ADMIN", "EXAM_CONTROLLER");
+  const isLockedVersion = alloc.status === "PUBLISHED" || alloc.status === "ARCHIVED";
 
   const handleRegenerate = async () => {
     setBannerError(null);
@@ -165,6 +202,19 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
         provisionalLabel={alloc.provisional_label}
         unresolvedDependencies={alloc.unresolved_dependencies}
       />
+
+      {alloc.status === "PUBLISHED" ? (
+        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+          <div>
+            <p className="font-semibold">Published &amp; Locked for Notice Board Distribution</p>
+            <p className="mt-0.5 text-emerald-800">
+              Published by {alloc.published_by ?? "Controller"}
+              {alloc.published_at ? ` at ${new Date(alloc.published_at).toLocaleString()}` : ""}. Manual seat edits are locked; regenerate a new version to make changes.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
@@ -238,21 +288,45 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
+              {alloc.is_provisional && alloc.status !== "APPROVED" && alloc.status !== "PUBLISHED" && alloc.status !== "ARCHIVED" ? (
+                <label className="flex items-center gap-2 text-xs text-amber-900">
+                  <input
+                    type="checkbox"
+                    checked={acknowledgeProvisional}
+                    onChange={(e) => setAcknowledgeProvisional(e.target.checked)}
+                  />
+                  <span>Acknowledge PROVISIONAL rule status before approving this allocation run</span>
+                </label>
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Input
-                  placeholder="Optional justification for approval/archival..."
+                  placeholder="Optional justification for approval/publication/archival..."
                   value={statusReason}
                   onChange={(e) => setStatusReason(e.target.value)}
                   className="max-w-md text-xs"
                 />
-                {alloc.status !== "APPROVED" && alloc.status !== "ARCHIVED" ? (
+                {canApproveOrPublish &&
+                alloc.status !== "APPROVED" &&
+                alloc.status !== "PUBLISHED" &&
+                alloc.status !== "ARCHIVED" ? (
                   <Button
                     type="button"
                     size="sm"
-                    disabled={statusMutation.isPending}
-                    onClick={() => void handleStatusChange("APPROVED")}
+                    disabled={approveMutation.isPending || (alloc.is_provisional && !acknowledgeProvisional)}
+                    onClick={() => void handleApproveRun()}
                   >
                     Approve Run
+                  </Button>
+                ) : null}
+                {canApproveOrPublish && alloc.status === "APPROVED" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={publishMutation.isPending}
+                    onClick={() => void handlePublishRun()}
+                  >
+                    <Send className="mr-1.5 h-3.5 w-3.5" />
+                    Publish Seating
                   </Button>
                 ) : null}
                 {alloc.status !== "ARCHIVED" ? (
@@ -309,7 +383,7 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
           <AllocationRoomVisualizer
             rooms={roomsQuery.data ?? []}
             unallocatedStudents={unallocatedQuery.data ?? []}
-            isEditable={alloc.status !== "ARCHIVED"}
+            isEditable={!isLockedVersion}
             isBusy={isManualBusy}
             onAssignUnallocated={async (p) => {
               await addAssignmentMutation.mutateAsync(p);
@@ -336,7 +410,7 @@ export function AllocationDetailView({ allocationId, initialTab = "overview" }: 
       {tab === "conflicts" ? (
         <AllocationConflictsPanel
           conflicts={conflictsQuery.data ?? alloc.conflicts}
-          canResolve={alloc.status !== "ARCHIVED"}
+          canResolve={!isLockedVersion}
           isUpdating={updateConflictMutation.isPending}
           onUpdateConflict={async (conflictId, payload) => {
             await updateConflictMutation.mutateAsync({ conflictId, payload });

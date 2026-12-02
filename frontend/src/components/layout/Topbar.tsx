@@ -1,8 +1,9 @@
-import { Menu, ShieldCheck } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { LogOut, Menu, ShieldCheck } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useOptionalAuth } from "@/context/AuthContext";
 import { useApiHealth, useDatabaseHealth } from "@/hooks/useHealth";
 import { NAVIGATION_ITEMS } from "@/types/navigation";
 
@@ -12,6 +13,8 @@ interface TopbarProps {
 
 export function Topbar({ onOpenMobileMenu }: TopbarProps) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const auth = useOptionalAuth();
   const apiHealth = useApiHealth();
   const dbHealth = useDatabaseHealth();
 
@@ -76,10 +79,29 @@ export function Topbar({ onOpenMobileMenu }: TopbarProps) {
         <div className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5">
           <ShieldCheck className="h-4 w-4 text-[#1e3a5f]" />
           <div className="text-left leading-tight">
-            <p className="text-xs font-medium text-slate-800">Controller Office</p>
-            <p className="text-[10px] text-slate-500">Placeholder Session</p>
+            <p className="text-xs font-medium text-slate-800">
+              {auth?.user ? auth.user.full_name : "Controller Office"}
+            </p>
+            <p className="text-[10px] text-slate-500">
+              {auth?.user ? auth.user.role : "RBAC Session"}
+            </p>
           </div>
         </div>
+        {auth?.isAuthenticated ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              await auth.logout();
+              navigate("/login", { replace: true });
+            }}
+            aria-label="Sign Out"
+          >
+            <LogOut className="mr-1.5 h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Sign Out</span>
+          </Button>
+        ) : null}
       </div>
     </header>
   );

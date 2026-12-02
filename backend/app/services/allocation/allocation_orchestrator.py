@@ -12,6 +12,8 @@ from app.core.exceptions import BadRequestError, ConflictError, ResourceNotFound
 from app.models.allocation_conflict import AllocationConflict
 from app.models.seating_allocation import SeatingAllocation
 from app.models.seating_assignment import SeatingAssignment
+from app.models.user import User
+from app.services.audit_service import record_system_audit
 from app.services.allocation.allocation_audit import record_audit_event
 from app.services.allocation.allocation_persistence import (
     get_allocation_or_404,
@@ -55,6 +57,7 @@ from app.services.allocation.types import (
 )
 from app.services.elective.elective_allocator import allocate_elective_candidates
 from app.schemas.allocation import (
+    AllocationApproveRequest,
     AllocationAuditLogResponse,
     AllocationCommitRequest,
     AllocationConflictResponse,
@@ -63,6 +66,7 @@ from app.schemas.allocation import (
     AllocationPolicyRuleUpdate,
     AllocationPreviewRequest,
     AllocationPreviewResponse,
+    AllocationPublishRequest,
     AllocationReadinessRequest,
     AllocationReadinessResponse,
     AllocationRegenerateRequest,
@@ -101,6 +105,8 @@ class AllocationOrchestrator:
         db: Session,
         rule_id: str,
         payload: AllocationPolicyRuleUpdate,
+        *,
+        actor: User | None = None,
     ) -> AllocationPolicyRuleResponse:
         has_val = "configured_value" in payload.model_fields_set
         rule = update_policy_rule(
@@ -109,6 +115,16 @@ class AllocationOrchestrator:
             configured_value=payload.configured_value,
             is_active=payload.is_active,
             has_configured_value=has_val,
+        )
+        record_system_audit(
+            db,
+            actor=actor,
+            actor_username=actor.username if actor else "administrator",
+            action="POLICY_RULE_UPDATED",
+            entity_type="allocation_policy_rule",
+            entity_id=rule.rule_id,
+            new_value={"configured_value": rule.configured_value, "is_active": rule.is_active},
+            reason="Updated provisional allocation policy configuration.",
         )
         db.commit()
         return AllocationPolicyRuleResponse.model_validate(rule)
@@ -436,6 +452,7 @@ class AllocationOrchestrator:
         *,
         audit_action: str = "CREATE_ALLOCATION",
         audit_reason: str | None = None,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         plan = self._compute_plan(
             db,
@@ -468,6 +485,7 @@ class AllocationOrchestrator:
         else:
             status = "GENERATED"
 
+        actor_name = actor.username if actor else payload.created_by
         alloc = save_allocation_run(
             db,
             examination_session_id=payload.examination_session_id,
@@ -485,7 +503,7 @@ class AllocationOrchestrator:
             total_rooms_used=plan["used_room_count"],
             conflict_count=len(plan["conflicts"]),
             is_provisional=plan["is_provisional"],
-            created_by=payload.created_by,
+            created_by=actor_name,
             notes=payload.notes,
             planned_assignments=plan["planned_assignments"] if payload.commit_immediately else [],
             conflicts=plan["conflicts"],
@@ -506,7 +524,9 @@ class AllocationOrchestrator:
                 "is_provisional": alloc.is_provisional,
             },
             reason=audit_reason or payload.notes or "Deterministic allocation generated.",
-            performed_by=payload.created_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)
@@ -516,6 +536,8 @@ class AllocationOrchestrator:
         db: Session,
         allocation_id: uuid.UUID,
         payload: AllocationCommitRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         alloc = get_allocation_or_404(db, allocation_id)
         if alloc.status not in ("DRAFT", "REVIEW_REQUIRED", "GENERATED"):
@@ -574,6 +596,7 @@ class AllocationOrchestrator:
         if payload.notes:
             alloc.notes = payload.notes
 
+        actor_name = actor.username if actor else payload.performed_by
         record_audit_event(
             db,
             allocation_id=alloc.id,
@@ -583,7 +606,9 @@ class AllocationOrchestrator:
             old_value={"status": old_status},
             new_value={"status": alloc.status, "allocated_students": alloc.allocated_students},
             reason=payload.notes or "Allocation committed for institutional review.",
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)
@@ -593,6 +618,8 @@ class AllocationOrchestrator:
         db: Session,
         allocation_id: uuid.UUID,
         payload: AllocationRegenerateRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         prev = get_allocation_or_404(db, allocation_id)
         snapshot = prev.policy_snapshot or {}
@@ -604,6 +631,7 @@ class AllocationOrchestrator:
         if block_ids is None and snapshot.get("block_ids") is not None:
             block_ids = [uuid.UUID(b) for b in snapshot["block_ids"]]
 
+        actor_name = actor.username if actor else payload.performed_by
         create_req = AllocationCreateRequest(
             examination_session_id=prev.examination_session_id,
             allocation_type=prev.allocation_type,  # type: ignore[arg-type]
@@ -612,7 +640,7 @@ class AllocationOrchestrator:
             policy_options=opts,
             allocation_name=payload.allocation_name,
             commit_immediately=payload.commit_immediately,
-            created_by=payload.performed_by,
+            created_by=actor_name,
             notes=payload.reason or f"Regenerated from v{prev.version_number} ({prev.id})",
             supersedes_allocation_id=prev.id,
         )
@@ -621,20 +649,147 @@ class AllocationOrchestrator:
             create_req,
             audit_action="REGENERATE_ALLOCATION",
             audit_reason=payload.reason or f"Regenerated from version v{prev.version_number}.",
+            actor=actor,
         )
         return new_alloc
+
+    def approve_allocation(
+        self,
+        db: Session,
+        allocation_id: uuid.UUID,
+        payload: AllocationApproveRequest,
+        *,
+        actor: User,
+    ) -> SeatingAllocationDetailResponse:
+        alloc = get_allocation_or_404(db, allocation_id)
+        if alloc.status in ("DRAFT", "ARCHIVED", "FAILED"):
+            raise ConflictError(
+                f"Allocation in status '{alloc.status}' cannot be approved. Commit first.",
+                details={"status": alloc.status},
+            )
+        if alloc.status in ("APPROVED", "PUBLISHED"):
+            raise ConflictError(
+                f"Allocation is already '{alloc.status}'.",
+                details={"status": alloc.status},
+            )
+
+        open_critical = db.execute(
+            select(func.count(AllocationConflict.id)).where(
+                AllocationConflict.allocation_id == alloc.id,
+                AllocationConflict.severity == "CRITICAL",
+                AllocationConflict.resolution_status == "open",
+            )
+        ).scalar_one()
+        if int(open_critical) > 0:
+            raise ConflictError(
+                f"Cannot approve allocation with {open_critical} open CRITICAL conflict(s). Resolve or regenerate first.",
+                details={"open_critical_conflicts": int(open_critical)},
+            )
+
+        if alloc.is_provisional:
+            if not payload.acknowledge_provisional or not (payload.reason or "").strip():
+                raise BadRequestError(
+                    "Provisional allocations (where V-01..V-10 remain UNRESOLVED) require "
+                    "acknowledge_provisional=true and an explicit approval justification reason.",
+                    details={"is_provisional": True, "provisional_label": alloc.provisional_label},
+                )
+
+        old_status = alloc.status
+        alloc.status = "APPROVED"
+        alloc.approved_by = actor.username
+        alloc.approved_at = datetime.now(timezone.utc)
+        # Preserve is_provisional & provisional_label — never falsely mark unresolved runs as confirmed
+        record_audit_event(
+            db,
+            allocation_id=alloc.id,
+            action="APPROVE_ALLOCATION",
+            entity_type="seating_allocation",
+            entity_id=str(alloc.id),
+            old_value={"status": old_status, "approved_by": None},
+            new_value={
+                "status": "APPROVED",
+                "approved_by": actor.username,
+                "is_provisional": alloc.is_provisional,
+            },
+            reason=(payload.reason or "Allocation approved for distribution.").strip(),
+            performed_by=actor.username,
+            actor_user_id=actor.id,
+            actor_role=actor.role,
+        )
+        db.commit()
+        return self.get_allocation(db, alloc.id)
+
+    def publish_allocation(
+        self,
+        db: Session,
+        allocation_id: uuid.UUID,
+        payload: AllocationPublishRequest,
+        *,
+        actor: User,
+    ) -> SeatingAllocationDetailResponse:
+        alloc = get_allocation_or_404(db, allocation_id)
+        if alloc.status != "APPROVED":
+            raise ConflictError(
+                f"Only APPROVED allocations can be published (current status: '{alloc.status}').",
+                details={"status": alloc.status},
+            )
+
+        open_critical = db.execute(
+            select(func.count(AllocationConflict.id)).where(
+                AllocationConflict.allocation_id == alloc.id,
+                AllocationConflict.severity == "CRITICAL",
+                AllocationConflict.resolution_status == "open",
+            )
+        ).scalar_one()
+        if int(open_critical) > 0:
+            raise ConflictError(
+                f"Cannot publish allocation with {open_critical} open CRITICAL conflict(s).",
+                details={"open_critical_conflicts": int(open_critical)},
+            )
+
+        old_status = alloc.status
+        alloc.status = "PUBLISHED"
+        alloc.published_by = actor.username
+        alloc.published_at = datetime.now(timezone.utc)
+
+        record_audit_event(
+            db,
+            allocation_id=alloc.id,
+            action="PUBLISH_ALLOCATION",
+            entity_type="seating_allocation",
+            entity_id=str(alloc.id),
+            old_value={"status": old_status},
+            new_value={
+                "status": "PUBLISHED",
+                "published_by": actor.username,
+                "is_provisional": alloc.is_provisional,
+            },
+            reason=(payload.reason or "Allocation published cleanly.").strip(),
+            performed_by=actor.username,
+            actor_user_id=actor.id,
+            actor_role=actor.role,
+        )
+        db.commit()
+        return self.get_allocation(db, alloc.id)
 
     def update_status(
         self,
         db: Session,
         allocation_id: uuid.UUID,
         payload: AllocationStatusUpdateRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         alloc = get_allocation_or_404(db, allocation_id)
         old_status = alloc.status
+        actor_name = actor.username if actor else payload.performed_by
+
+        if payload.status == "PUBLISHED" and old_status != "APPROVED":
+            raise ConflictError(
+                f"Allocation must be APPROVED before transition to PUBLISHED (current: '{old_status}')."
+            )
 
         if payload.status in ("APPROVED", "PUBLISHED") and alloc.is_provisional:
-            # Allow workflow transition only if admin explicitly provides reason acknowledging provisional state
             if not (payload.reason or "").strip():
                 raise BadRequestError(
                     "Provisional allocations (where V-01..V-10 are unresolved) require an explicit justification "
@@ -644,8 +799,11 @@ class AllocationOrchestrator:
 
         alloc.status = payload.status
         if payload.status == "APPROVED":
-            alloc.approved_by = payload.performed_by
+            alloc.approved_by = actor_name
             alloc.approved_at = datetime.now(timezone.utc)
+        elif payload.status == "PUBLISHED":
+            alloc.published_by = actor_name
+            alloc.published_at = datetime.now(timezone.utc)
 
         record_audit_event(
             db,
@@ -656,7 +814,9 @@ class AllocationOrchestrator:
             old_value={"status": old_status},
             new_value={"status": alloc.status},
             reason=payload.reason or f"Status transitioned from {old_status} to {alloc.status}.",
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)
@@ -703,6 +863,8 @@ class AllocationOrchestrator:
             created_by=alloc.created_by,
             approved_by=alloc.approved_by,
             approved_at=alloc.approved_at,
+            published_by=alloc.published_by,
+            published_at=alloc.published_at,
             notes=alloc.notes,
             created_at=alloc.created_at,
             updated_at=alloc.updated_at,
@@ -779,6 +941,7 @@ class AllocationOrchestrator:
         allocation_id: uuid.UUID,
         *,
         include_empty_rooms: bool = True,
+        allowed_room_ids: set[uuid.UUID] | None = None,
     ) -> list[RoomAllocationViewResponse]:
         alloc = get_allocation_or_404(db, allocation_id)
         snapshot = alloc.policy_snapshot or {}
@@ -791,7 +954,11 @@ class AllocationOrchestrator:
         }
 
         rooms_data, _ = load_candidate_rooms(db, room_ids=room_ids, block_ids=block_ids)
+        if allowed_room_ids is not None:
+            rooms_data = [r for r in rooms_data if r.room.id in allowed_room_ids]
         assignments = list_allocation_assignments(db, allocation_id)
+        if allowed_room_ids is not None:
+            assignments = [a for a in assignments if a.room_id in allowed_room_ids]
         conflicts = list_allocation_conflicts(db, allocation_id)
         conflict_seat_ids: set[str] = set()
         for c in conflicts:
@@ -863,8 +1030,12 @@ class AllocationOrchestrator:
         allocation_id: uuid.UUID,
         conflict_id: uuid.UUID,
         payload: ConflictResolutionUpdateRequest,
+        *,
+        actor: User | None = None,
     ) -> AllocationConflictResponse:
         alloc = get_allocation_or_404(db, allocation_id)
+        if alloc.status in ("PUBLISHED", "ARCHIVED"):
+            raise ConflictError(f"Conflicts cannot be modified on {alloc.status} allocations.")
         conflict, old_status = update_conflict_resolution(
             db,
             allocation_id=allocation_id,
@@ -873,6 +1044,7 @@ class AllocationOrchestrator:
             resolution_notes=payload.resolution_notes,
         )
         recompute_allocation_counts(db, alloc)
+        actor_name = actor.username if actor else payload.performed_by
         record_audit_event(
             db,
             allocation_id=alloc.id,
@@ -882,7 +1054,9 @@ class AllocationOrchestrator:
             old_value={"resolution_status": old_status},
             new_value={"resolution_status": conflict.resolution_status, "resolution_notes": conflict.resolution_notes},
             reason=payload.resolution_notes or f"Conflict {conflict.conflict_code} marked {conflict.resolution_status}.",
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return AllocationConflictResponse.model_validate(conflict, from_attributes=True)
@@ -896,10 +1070,12 @@ class AllocationOrchestrator:
         db: Session,
         allocation_id: uuid.UUID,
         payload: ManualAssignmentCreateRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         alloc = get_allocation_or_404(db, allocation_id)
-        if alloc.status == "ARCHIVED":
-            raise ConflictError("Archived allocations cannot be manually modified.")
+        if alloc.status in ("PUBLISHED", "ARCHIVED"):
+            raise ConflictError(f"{alloc.status} allocations cannot be manually modified. Regenerate a new version instead.")
 
         student, seat, bench, room, elig = validate_manual_assignment(
             db,
@@ -936,6 +1112,7 @@ class AllocationOrchestrator:
             raise ConflictError("Duplicate seat or student constraint violated.") from exc
 
         recompute_allocation_counts(db, alloc)
+        actor_name = actor.username if actor else payload.performed_by
         record_audit_event(
             db,
             allocation_id=alloc.id,
@@ -950,7 +1127,9 @@ class AllocationOrchestrator:
                 "seat_number": seat.seat_number,
             },
             reason=payload.reason.strip(),
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)
@@ -961,10 +1140,12 @@ class AllocationOrchestrator:
         allocation_id: uuid.UUID,
         assignment_id: uuid.UUID,
         payload: ManualAssignmentMoveRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         alloc = get_allocation_or_404(db, allocation_id)
-        if alloc.status == "ARCHIVED":
-            raise ConflictError("Archived allocations cannot be manually modified.")
+        if alloc.status in ("PUBLISHED", "ARCHIVED"):
+            raise ConflictError(f"{alloc.status} allocations cannot be manually modified. Regenerate a new version instead.")
 
         assignment = (
             db.execute(
@@ -1013,6 +1194,7 @@ class AllocationOrchestrator:
             raise ConflictError("Target seat is already occupied.") from exc
 
         recompute_allocation_counts(db, alloc)
+        actor_name = actor.username if actor else payload.performed_by
         record_audit_event(
             db,
             allocation_id=alloc.id,
@@ -1028,7 +1210,9 @@ class AllocationOrchestrator:
                 "seat_number": target_seat.seat_number,
             },
             reason=payload.reason.strip(),
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)
@@ -1039,10 +1223,12 @@ class AllocationOrchestrator:
         allocation_id: uuid.UUID,
         assignment_id: uuid.UUID,
         payload: ManualAssignmentRemoveRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         alloc = get_allocation_or_404(db, allocation_id)
-        if alloc.status == "ARCHIVED":
-            raise ConflictError("Archived allocations cannot be manually modified.")
+        if alloc.status in ("PUBLISHED", "ARCHIVED"):
+            raise ConflictError(f"{alloc.status} allocations cannot be manually modified. Regenerate a new version instead.")
 
         assignment = (
             db.execute(
@@ -1069,6 +1255,7 @@ class AllocationOrchestrator:
         db.delete(assignment)
         db.flush()
         recompute_allocation_counts(db, alloc)
+        actor_name = actor.username if actor else payload.performed_by
 
         record_audit_event(
             db,
@@ -1079,7 +1266,9 @@ class AllocationOrchestrator:
             old_value=old_snapshot,
             new_value=None,
             reason=payload.reason.strip(),
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)
@@ -1089,10 +1278,12 @@ class AllocationOrchestrator:
         db: Session,
         allocation_id: uuid.UUID,
         payload: ManualAssignmentSwapRequest,
+        *,
+        actor: User | None = None,
     ) -> SeatingAllocationDetailResponse:
         alloc = get_allocation_or_404(db, allocation_id)
-        if alloc.status == "ARCHIVED":
-            raise ConflictError("Archived allocations cannot be manually modified.")
+        if alloc.status in ("PUBLISHED", "ARCHIVED"):
+            raise ConflictError(f"{alloc.status} allocations cannot be manually modified. Regenerate a new version instead.")
 
         if payload.assignment_a_id == payload.assignment_b_id:
             raise BadRequestError("Cannot swap an assignment with itself.")
@@ -1143,6 +1334,7 @@ class AllocationOrchestrator:
             reason=payload.reason.strip(),
         )
         recompute_allocation_counts(db, alloc)
+        actor_name = actor.username if actor else payload.performed_by
 
         record_audit_event(
             db,
@@ -1156,7 +1348,9 @@ class AllocationOrchestrator:
                 "b": {"assignment_id": str(new_b.id), "seat_position_id": str(new_b.seat_position_id), "room_id": str(new_b.room_id)},
             },
             reason=payload.reason.strip(),
-            performed_by=payload.performed_by,
+            performed_by=actor_name,
+            actor_user_id=actor.id if actor else None,
+            actor_role=actor.role if actor else None,
         )
         db.commit()
         return self.get_allocation(db, alloc.id)

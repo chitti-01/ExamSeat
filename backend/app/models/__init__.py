@@ -13,6 +13,7 @@ from app.models.examination import Examination
 from app.models.examination_import import ExaminationImport, ExaminationImportRow
 from app.models.examination_session import ExaminationSession
 from app.models.examination_subject import ExaminationSubject
+from app.models.generated_report import GeneratedReport
 from app.models.room import Room
 from app.models.seat_position import SeatPosition
 from app.models.seating_allocation import SeatingAllocation
@@ -21,10 +22,15 @@ from app.models.student import Student
 from app.models.student_eligibility import StudentEligibility
 from app.models.student_import import StudentImport, StudentImportRow
 from app.models.subject import Subject
+from app.models.system_audit_log import SystemAuditLog
+from app.models.user import User
 
 __all__ = [
     "Base",
     "TimestampMixin",
+    "User",
+    "SystemAuditLog",
+    "GeneratedReport",
     "Branch",
     "Student",
     "StudentImport",

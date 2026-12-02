@@ -7,10 +7,22 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.room import BenchDeleteResponse, BenchMutationResponse, BenchUpdateInput
 from app.services.bench_service import BenchService
 
-router = APIRouter(prefix="/benches", tags=["Benches"])
+router = APIRouter(
+    prefix="/benches",
+    tags=["Benches"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_bench_service() -> BenchService:

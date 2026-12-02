@@ -305,6 +305,8 @@ export interface SeatingAllocationSummary {
   created_by: string;
   approved_by: string | null;
   approved_at: string | null;
+  published_by?: string | null;
+  published_at?: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;

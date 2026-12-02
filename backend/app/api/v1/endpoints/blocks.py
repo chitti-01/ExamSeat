@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.block import (
     BlockCreate,
     BlockDeleteResponse,
@@ -17,7 +18,18 @@ from app.schemas.block import (
 from app.schemas.common import PaginatedResponse
 from app.services.block_service import BlockService
 
-router = APIRouter(prefix="/blocks", tags=["Blocks"])
+router = APIRouter(
+    prefix="/blocks",
+    tags=["Blocks"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_block_service() -> BlockService:

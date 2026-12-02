@@ -4,6 +4,7 @@ import { NavLink } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { useOptionalAuth } from "@/context/AuthContext";
 import { cn } from "@/lib/utils";
 import { NAVIGATION_ITEMS } from "@/types/navigation";
 
@@ -13,6 +14,11 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
+  const auth = useOptionalAuth();
+  const visibleItems = NAVIGATION_ITEMS.filter((item) => {
+    if (!item.roles || !auth?.user) return true;
+    return item.roles.includes(auth.user.role);
+  });
   const navContent = (
     <div className="flex h-full flex-col bg-white">
       <div className="flex h-16 items-center justify-between px-5">
@@ -44,7 +50,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           Administration
         </p>
         <nav aria-label="Primary Sidebar Navigation" className="space-y-1">
-          {NAVIGATION_ITEMS.map((item) => {
+          {visibleItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -84,12 +90,12 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-slate-700">Platform Release</span>
-            <Badge variant="outline" className="text-[10px]">
-              Phase 1
+            <Badge variant="success" className="text-[10px]">
+              v1.0 Final
             </Badge>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            Foundation shell active. Allocation engines &amp; PDF exports arrive in later phases.
+            RBAC, deterministic seating, PDF/Excel reports, and audit trail active.
           </p>
         </div>
       </div>

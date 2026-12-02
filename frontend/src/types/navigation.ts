@@ -6,10 +6,13 @@ import {
   Layers,
   LayoutDashboard,
   Settings,
+  Shield,
   TableProperties,
   Users,
   type LucideIcon,
 } from "lucide-react";
+
+import type { UserRole } from "@/types/auth";
 
 export interface NavItem {
   id: string;
@@ -17,6 +20,7 @@ export interface NavItem {
   path: string;
   description: string;
   icon: LucideIcon;
+  roles?: readonly UserRole[];
 }
 
 export const NAVIGATION_ITEMS: readonly NavItem[] = [
@@ -77,10 +81,19 @@ export const NAVIGATION_ITEMS: readonly NavItem[] = [
     icon: FileSpreadsheet,
   },
   {
+    id: "users",
+    label: "Users & Audit",
+    path: "/users",
+    description: "RBAC user accounts, room assignments, and system audit trail.",
+    icon: Shield,
+    roles: ["SUPER_ADMIN", "EXAM_CONTROLLER"],
+  },
+  {
     id: "settings",
     label: "Settings",
     path: "/settings",
     description: "University rules configuration, USN mappings, and environment preferences.",
     icon: Settings,
+    roles: ["SUPER_ADMIN", "EXAM_CONTROLLER"],
   },
 ] as const;

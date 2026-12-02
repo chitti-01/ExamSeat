@@ -12,8 +12,10 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import Settings, get_settings
 from app.core.database import Base, get_db
+from app.core.security import create_access_token, hash_password
 from app.main import create_app
 import app.models  # noqa: F401
+from app.models.user import User
 
 
 @pytest.fixture
@@ -34,6 +36,8 @@ def test_settings(tmp_path: Path) -> Settings:
         postgres_password=None,
         import_temp_dir=str(tmp_path / "imports"),
         import_max_file_size_mb=5,
+        auth_secret_key="test_secret_key_for_examseat_unit_suite_0123456789",
+        reports_storage_dir=str(tmp_path / "reports"),
     )
 
 
@@ -80,8 +84,8 @@ def db_session(db_engine: Engine) -> Generator[Session, None, None]:
 
 
 @pytest.fixture
-def api_client(test_settings: Settings, db_engine: Engine) -> Generator[TestClient, None, None]:
-    """FastAPI TestClient wired to an isolated test database session."""
+def anon_api_client(test_settings: Settings, db_engine: Engine) -> Generator[TestClient, None, None]:
+    """Unauthenticated FastAPI TestClient wired to an isolated test database session."""
     factory = sessionmaker(bind=db_engine, autoflush=False, autocommit=False, expire_on_commit=False)
     app = create_app(custom_settings=test_settings)
 
@@ -96,4 +100,50 @@ def api_client(test_settings: Settings, db_engine: Engine) -> Generator[TestClie
     app.dependency_overrides[get_settings] = lambda: test_settings
 
     with TestClient(app, raise_server_exceptions=False) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def api_client(test_settings: Settings, db_engine: Engine) -> Generator[TestClient, None, None]:
+    """Authenticated SUPER_ADMIN FastAPI TestClient wired to an isolated test database session."""
+    factory = sessionmaker(bind=db_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    with factory() as seed_session:
+        admin = User(
+            username="test_super_admin",
+            email="superadmin@examseat.test",
+            full_name="Test Super Admin",
+            password_hash=hash_password("AdminPass123"),
+            role="SUPER_ADMIN",
+            is_active=True,
+            token_version=1,
+            assigned_room_ids=[],
+        )
+        seed_session.add(admin)
+        seed_session.commit()
+        token, _ = create_access_token(
+            user_id=admin.id,
+            username=admin.username,
+            role=admin.role,
+            token_version=admin.token_version,
+            settings=test_settings,
+        )
+
+    app = create_app(custom_settings=test_settings)
+
+    def _override_get_db() -> Generator[Session, None, None]:
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_settings] = lambda: test_settings
+
+    with TestClient(
+        app,
+        headers={"Authorization": f"Bearer {token}"},
+        raise_server_exceptions=False,
+    ) as test_client:
         yield test_client

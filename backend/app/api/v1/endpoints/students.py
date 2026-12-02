@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.student import (
     StudentCreate,
     StudentListResponse,
@@ -17,7 +18,18 @@ from app.schemas.student import (
 )
 from app.services.student_service import StudentService
 
-router = APIRouter(prefix="/students", tags=["Students"])
+router = APIRouter(
+    prefix="/students",
+    tags=["Students"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_student_service(settings: Annotated[Settings, Depends(get_settings)]) -> StudentService:

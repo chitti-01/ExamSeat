@@ -91,6 +91,8 @@ class SeatingAllocation(Base, TimestampMixin):
     created_by: Mapped[str] = mapped_column(String(120), default="administrator", server_default="administrator", nullable=False)
     approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     session = relationship("ExaminationSession", lazy="joined")

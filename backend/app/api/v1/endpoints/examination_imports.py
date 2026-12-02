@@ -8,6 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.core.security import get_current_user, require_method_roles
+from app.models.user import User
+from app.services.audit_service import record_system_audit
 from app.schemas.common import PaginatedResponse
 from app.schemas.examination_import import (
     EligibilityCommitRequest,
@@ -22,7 +25,18 @@ from app.schemas.examination_import import (
 )
 from app.services.examination_import_service import ExaminationImportService
 
-router = APIRouter(prefix="/examination-imports", tags=["Examination Imports"])
+router = APIRouter(
+    prefix="/examination-imports",
+    tags=["Examination Imports"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_examination_import_service(
@@ -118,8 +132,19 @@ def commit_eligibility_import(
     payload: EligibilityCommitRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[ExaminationImportService, Depends(get_examination_import_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> EligibilityCommitResponse:
-    return service.commit_import(session, import_id, payload)
+    res = service.commit_import(session, import_id, payload)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="ELIGIBILITY_IMPORT_COMMITTED",
+        entity_type="examination_import",
+        entity_id=str(import_id),
+        new_value=res.report.model_dump(mode="json"),
+    )
+    session.commit()
+    return res
 
 
 @router.get(

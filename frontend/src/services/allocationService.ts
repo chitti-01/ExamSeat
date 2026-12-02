@@ -138,6 +138,26 @@ export async function updateAllocationStatus(
   });
 }
 
+export async function approveAllocation(
+  allocationId: string,
+  payload: { acknowledge_provisional?: boolean; reason?: string | null },
+): Promise<SeatingAllocationDetail> {
+  return apiRequest<SeatingAllocationDetail>(`/api/v1/allocations/${allocationId}/approve`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function publishAllocation(
+  allocationId: string,
+  payload: { reason?: string | null },
+): Promise<SeatingAllocationDetail> {
+  return apiRequest<SeatingAllocationDetail>(`/api/v1/allocations/${allocationId}/publish`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function regenerateAllocation(
   allocationId: string,
   payload: {

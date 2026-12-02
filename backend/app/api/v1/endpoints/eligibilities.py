@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import require_method_roles
 from app.schemas.common import PaginatedResponse
 from app.schemas.examination import (
     StudentEligibilityCreate,
@@ -15,7 +16,18 @@ from app.schemas.examination import (
 )
 from app.services.eligibility_service import EligibilityService
 
-router = APIRouter(prefix="/eligibilities", tags=["Student Eligibilities"])
+router = APIRouter(
+    prefix="/eligibilities",
+    tags=["Student Eligibilities"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_eligibility_service() -> EligibilityService:

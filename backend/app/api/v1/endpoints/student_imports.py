@@ -8,6 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.core.security import get_current_user, require_method_roles
+from app.models.user import User
+from app.services.audit_service import record_system_audit
 from app.schemas.student_import import (
     ImportCommitRequest,
     ImportCommitResponse,
@@ -20,7 +23,18 @@ from app.schemas.student_import import (
 )
 from app.services.student_import_service import StudentImportService
 
-router = APIRouter(prefix="/student-imports", tags=["Student Imports"])
+router = APIRouter(
+    prefix="/student-imports",
+    tags=["Student Imports"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_student_import_service(
@@ -83,8 +97,19 @@ def commit_student_import(
     payload: ImportCommitRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[StudentImportService, Depends(get_student_import_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> ImportCommitResponse:
-    return service.commit_import(session, import_id, payload)
+    res = service.commit_import(session, import_id, payload)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="STUDENT_IMPORT_COMMITTED",
+        entity_type="student_import",
+        entity_id=str(import_id),
+        new_value=res.report.model_dump(mode="json"),
+    )
+    session.commit()
+    return res
 
 
 @router.get(

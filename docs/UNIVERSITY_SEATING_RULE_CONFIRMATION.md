@@ -108,7 +108,7 @@
 - **Question:** Provide institutional headers, university logos, signature footers, columns, and page-break rules required for official Excel workbooks and printable PDF seating charts.
 - **Current Status:** `UNRESOLVED`
 - **Why Confirmation Is Required:** Phase 5 official exports must conform exactly to Exam Cell stationery and audit formats.
-- **Dependent Algorithm Components:** Planned Phase 5 `services/excel/` & `services/pdf/` exporters.
-- **Current Safe Behavior:** Official PDF/Excel report exports remain deferred to Phase 5 pending sign-off of V-10.
+- **Dependent Algorithm Components:** Phase 5 [`report_generator.py`](file:///e:/ExamSeat/backend/app/services/pdf/report_generator.py), [`seating_report_exporter.py`](file:///e:/ExamSeat/backend/app/services/excel/seating_report_exporter.py), and [`report_service.py`](file:///e:/ExamSeat/backend/app/services/report_service.py).
+- **Current Safe Behavior:** Phase 5 implements generic institutional official templates (5 PDF report types + 4 Excel workbooks) carrying explicit **`PROVISIONAL — UNIVERSITY RULES NOT FULLY CONFIRMED`** banners/watermarks and a mandatory `acknowledge_provisional=true` + justification gate prior to `APPROVED` / `PUBLISHED` sign-off while `V-01`–`V-10` remain `UNRESOLVED`.
 - **University Answer:** `____________________________________________________________________`
 - **Confirmation Date & Authority:** `_________________________`

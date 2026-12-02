@@ -91,6 +91,54 @@ class ConflictError(AppException):
         )
 
 
+class UnauthorizedError(AppException):
+    """Raised when authentication credentials are missing, invalid, or expired."""
+
+    def __init__(
+        self,
+        message: str = "Authentication credentials are invalid or missing.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=401,
+            error_code="UNAUTHORIZED",
+            details=details,
+        )
+
+
+class ForbiddenError(AppException):
+    """Raised when an authenticated user lacks required permissions for an action."""
+
+    def __init__(
+        self,
+        message: str = "You do not have permission to perform this operation.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=403,
+            error_code="FORBIDDEN",
+            details=details,
+        )
+
+
+class TooManyRequestsError(AppException):
+    """Raised when rate-limiting thresholds are exceeded."""
+
+    def __init__(
+        self,
+        message: str = "Too many requests. Please wait before retrying.",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=429,
+            error_code="RATE_LIMIT_EXCEEDED",
+            details=details,
+        )
+
+
 def _error_payload(
     code: str,
     message: str,

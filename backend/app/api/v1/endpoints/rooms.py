@@ -7,6 +7,9 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import get_current_user, require_method_roles
+from app.models.user import User
+from app.services.audit_service import record_system_audit
 from app.schemas.common import PaginatedResponse
 from app.schemas.room import (
     BenchCreateInput,
@@ -21,7 +24,18 @@ from app.schemas.room import (
 )
 from app.services.room_service import RoomService
 
-router = APIRouter(prefix="/rooms", tags=["Rooms"])
+router = APIRouter(
+    prefix="/rooms",
+    tags=["Rooms"],
+    dependencies=[
+        Depends(
+            require_method_roles(
+                read_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR", "VIEWER"),
+                write_roles=("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN"),
+            )
+        )
+    ],
+)
 
 
 def get_room_service() -> RoomService:
@@ -91,8 +105,19 @@ def update_room(
     payload: RoomUpdate,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[RoomService, Depends(get_room_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> RoomResponse:
-    return service.update_room(session, room_id, payload)
+    res = service.update_room(session, room_id, payload)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="ROOM_UPDATED",
+        entity_type="room",
+        entity_id=str(room_id),
+        new_value={"room_number": res.room_number, "is_active": res.is_active},
+    )
+    session.commit()
+    return res
 
 
 @router.delete("/{room_id}", response_model=RoomResponse, summary="Safely deactivate a room")
@@ -100,8 +125,19 @@ def deactivate_room(
     room_id: uuid.UUID,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[RoomService, Depends(get_room_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> RoomResponse:
-    return service.deactivate_room(session, room_id)
+    res = service.deactivate_room(session, room_id)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="ROOM_DEACTIVATED",
+        entity_type="room",
+        entity_id=str(room_id),
+        new_value={"is_active": res.is_active},
+    )
+    session.commit()
+    return res
 
 
 @router.get("/{room_id}/layout", response_model=RoomLayoutResponse, summary="Retrieve physical bench and seat layout for a room")
@@ -119,8 +155,19 @@ def update_room_layout(
     payload: RoomLayoutUpdateRequest,
     session: Annotated[Session, Depends(get_db)],
     service: Annotated[RoomService, Depends(get_room_service)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> RoomLayoutResponse:
-    return service.update_room_layout(session, room_id, payload)
+    res = service.update_room_layout(session, room_id, payload)
+    record_system_audit(
+        session,
+        actor=actor,
+        action="ROOM_LAYOUT_UPDATED",
+        entity_type="room",
+        entity_id=str(room_id),
+        new_value={"bench_count": len(res.benches), "capacity": res.capacity.calculated_capacity},
+    )
+    session.commit()
+    return res
 
 
 @router.get("/{room_id}/capacity", response_model=RoomCapacityResponse, summary="Get backend-calculated capacity breakdown for a room")

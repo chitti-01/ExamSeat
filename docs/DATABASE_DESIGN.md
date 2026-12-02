@@ -56,7 +56,7 @@ Official printable PDF/Excel export templates remain scheduled for Phase 5 (`V-1
 - Central governance catalog tracking `R-01`..`R-06` and `V-01`..`V-10`: `id`, `rule_id` (unique indexed), `rule_name`, `classification` (`CONFIRMED`, `INFERRED`, `CONFIGURABLE`, `UNRESOLVED`), `configured_value` (`JSONB` / `JSON`), `description`, `confirmation_status` (`confirmed`, `unconfirmed`, `pending_university_review`), `source_or_justification`, `is_active`, timestamps.
 
 ### 4.2 `seating_allocations`
-- Versioned allocation runs: `id`, `examination_session_id` (`FK -> examination_sessions.id` `RESTRICT`), `allocation_name`, `allocation_type` (`regular`, `elective`, `combined`), `version_number` (`>= 1`), `supersedes_allocation_id` (self-referential `FK -> seating_allocations.id` `SET NULL`), `status` (`DRAFT`, `GENERATING`, `GENERATED`, `REVIEW_REQUIRED`, `APPROVED`, `PUBLISHED`, `ARCHIVED`, `FAILED`), `policy_snapshot` (`JSONB` / `JSON`), `provisional_label`, student/seat/room/conflict counters, `is_provisional`, `created_by`, `approved_by`, `approved_at`, `notes`, timestamps.
+- Versioned allocation runs: `id`, `examination_session_id` (`FK -> examination_sessions.id` `RESTRICT`), `allocation_name`, `allocation_type` (`regular`, `elective`, `combined`), `version_number` (`>= 1`), `supersedes_allocation_id` (self-referential `FK -> seating_allocations.id` `SET NULL`), `status` (`DRAFT`, `GENERATING`, `GENERATED`, `REVIEW_REQUIRED`, `APPROVED`, `PUBLISHED`, `ARCHIVED`, `FAILED`), `policy_snapshot` (`JSONB` / `JSON`), `provisional_label`, student/seat/room/conflict counters, `is_provisional`, `created_by`, `approved_by`, `approved_at`, `published_by`, `published_at` (added in migration `a3b9c4e1f702`), `notes`, timestamps.
 - Unique constraint: `(examination_session_id, allocation_type, version_number)`.
 - Composite index: `(examination_session_id, status)`.
 
@@ -69,12 +69,25 @@ Official printable PDF/Excel export templates remain scheduled for Phase 5 (`V-1
 - Conflict and unresolved rule disclosures per run: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `conflict_code`, `severity` (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFORMATIONAL`), `rule_id`, `message`, `recommended_resolution`, `affected_student_ids`, `affected_room_ids`, `affected_seat_ids`, `resolution_status` (`open`, `acknowledged`, `resolved`, `dismissed`), `resolution_notes`, `resolved_at`, timestamps.
 
 ### 4.5 `allocation_audit_logs`
-- Immutable history log: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `action`, `entity_type`, `entity_id`, `old_value`, `new_value`, `reason`, `performed_by`, `created_at`.
+- Immutable history log: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `actor_user_id` (`FK -> users.id` `SET NULL`, nullable, added in `a3b9c4e1f702`), `action`, `entity_type`, `entity_id`, `old_value`, `new_value`, `reason`, `performed_by`, `created_at`.
 - Composite index: `(allocation_id, created_at)`.
 
 ---
 
-## 5. Entity Relationship Overview
+## 5. Phase 5 Authentication, RBAC, Report & System Audit Tables (Migration `a3b9c4e1f702`)
+
+### 5.1 `users`
+- Staff authentication and RBAC accounts: `id`, `username` (unique indexed), `email` (unique indexed), `full_name`, `password_hash` (salted `scrypt`), `role` (`SUPER_ADMIN`, `EXAM_CONTROLLER`, `ADMIN`, `INVIGILATOR`, `VIEWER`), `is_active`, `token_version` (integer counter incremented on logout/role-change/deactivation to revoke active JWTs), `assigned_room_ids` (`JSON` list of UUID strings scoping `INVIGILATOR` access), `last_login_at`, `deactivated_at`, timestamps.
+
+### 5.2 `system_audit_logs`
+- Global immutable operational audit log: `id`, `actor_user_id` (`FK -> users.id` `SET NULL`, nullable), `actor_username`, `actor_role`, `action`, `entity_type`, `entity_id`, `old_value`, `new_value`, `reason`, `ip_address`, `created_at` (indexed for chronological audit queries).
+
+### 5.3 `generated_reports`
+- Persistent metadata index of generated official PDF and Excel exports: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `examination_id` (`FK -> examinations.id` `RESTRICT`), `examination_session_id` (`FK -> examination_sessions.id` `RESTRICT`), `report_type` (5 PDF types + 4 XLSX types), `file_format` (`pdf` | `xlsx`), `file_name`, `stored_file_path`, `file_size_bytes`, `row_count`, `room_id`, `student_id`, `orientation` (`portrait` | `landscape`), `is_provisional`, `provisional_label`, `allocation_version`, `allocation_status`, `institution_name`, `status`, `generated_by_user_id`, `generated_by_username`, timestamps.
+
+---
+
+## 6. Entity Relationship Overview
 
 ```mermaid
 erDiagram
@@ -100,4 +113,8 @@ erDiagram
     SEAT_POSITIONS ||--o{ SEATING_ASSIGNMENTS : occupies
     SEATING_ALLOCATIONS ||--o{ ALLOCATION_CONFLICTS : reports
     SEATING_ALLOCATIONS ||--o{ ALLOCATION_AUDIT_LOGS : audits
+    SEATING_ALLOCATIONS ||--o{ GENERATED_REPORTS : exports
+    USERS ||--o{ SYSTEM_AUDIT_LOGS : records
+    USERS ||--o{ GENERATED_REPORTS : generates
+    USERS ||--o{ ALLOCATION_AUDIT_LOGS : performs
 ```
