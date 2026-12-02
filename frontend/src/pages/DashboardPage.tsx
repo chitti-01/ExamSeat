@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { useAllocationStats } from "@/hooks/useAllocations";
 import { useExaminationStats } from "@/hooks/useExaminations";
 import { useApiHealth, useDatabaseHealth } from "@/hooks/useHealth";
 import { useRoomStats } from "@/hooks/useRooms";
@@ -41,16 +42,22 @@ const PHASE_WORKFLOW_ITEMS = [
     detail: "Campus blocks, examination halls, mixed 3-seater/2-seater layout editor, and live capacity.",
   },
   {
-    phase: "Phase 3B (Active)",
+    phase: "Phase 3B (Complete)",
     title: "Examinations, Subjects & Student Eligibility",
     status: "Done",
     detail: "Examinations, sessions, reusable subjects, eligibility Excel imports, and elective groups.",
   },
   {
-    phase: "Phase 4–5",
-    title: "Seating Allocation & Official Reports",
+    phase: "Phase 4 (Active)",
+    title: "Deterministic Seating Allocation Engine & Preview",
+    status: "Done",
+    detail: "Regular/elective seating engine, policy governance (V-01..V-10), previews, conflicts, and audit logs.",
+  },
+  {
+    phase: "Phase 5",
+    title: "Official Excel & PDF Exports",
     status: "Planned",
-    detail: "Regular/elective seating engines plus Excel (OpenPyXL) and PDF (ReportLab) exports.",
+    detail: "University-approved Excel (OpenPyXL) and PDF (ReportLab) seating notices after V-10 sign-off.",
   },
 ] as const;
 
@@ -60,6 +67,7 @@ export function DashboardPage() {
   const studentStats = useStudentStats();
   const roomStats = useRoomStats();
   const examStats = useExaminationStats();
+  const allocationStats = useAllocationStats();
 
   const handleRefreshHealth = () => {
     void apiHealth.refetch();
@@ -67,6 +75,7 @@ export function DashboardPage() {
     void studentStats.refetch();
     void roomStats.refetch();
     void examStats.refetch();
+    void allocationStats.refetch();
   };
 
   const apiConnected = apiHealth.isSuccess && apiHealth.data.status === "ok";
@@ -74,6 +83,7 @@ export function DashboardPage() {
   const hasLiveStudentCount = studentStats.isSuccess;
   const hasLiveRoomStats = roomStats.isSuccess;
   const hasLiveExamStats = examStats.isSuccess;
+  const hasLiveAllocationStats = allocationStats.isSuccess;
 
   const statCards = [
     {
@@ -105,10 +115,12 @@ export function DashboardPage() {
     },
     {
       title: "Generated Seating Plans",
-      value: "—",
-      helperText: "Placeholder metric. Regular and elective seating outputs arrive in Phases 3–4.",
+      value: hasLiveAllocationStats ? allocationStats.data.active_allocations.toLocaleString() : "—",
+      helperText: hasLiveAllocationStats
+        ? `${allocationStats.data.total_assigned_students.toLocaleString()} assigned seats · ${allocationStats.data.provisional_allocations} provisional · ${allocationStats.data.open_conflicts} open conflict(s).`
+        : "Connect to the API/database to display generated seating allocation runs.",
       icon: TableProperties,
-      isPlaceholder: true,
+      isPlaceholder: !hasLiveAllocationStats,
     },
   ] as const;
 
@@ -139,9 +151,8 @@ export function DashboardPage() {
       <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1e3a5f]" />
         <div className="text-xs leading-relaxed text-slate-600">
-          <span className="font-semibold text-slate-800">Phase 3B Active:</span> Student Management, Blocks &amp;
-          Rooms, and Examinations / Eligibility Management are active. Generated Seating Plans remain an explicit
-          placeholder until university rules V-01..V-10 are verified for the seating engine.
+          <span className="font-semibold text-slate-800">Phase 4 Active:</span> Student Management, Blocks &amp;
+          Rooms, Examinations &amp; Eligibility, and Deterministic Seating Allocations with Preview &amp; Audit Trail are active. Official PDF/Excel exports arrive in Phase 5 after university template sign-off (V-10).
         </div>
       </div>
 
@@ -234,7 +245,7 @@ export function DashboardPage() {
                     <p className="text-sm font-medium text-slate-900">{item.title}</p>
                     <p className="text-xs text-slate-500">{item.detail}</p>
                   </div>
-                  <Badge variant={idx <= 3 ? "success" : "outline"} className="shrink-0">
+                  <Badge variant={idx <= 4 ? "success" : "outline"} className="shrink-0">
                     {item.status}
                   </Badge>
                 </div>

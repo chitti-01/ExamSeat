@@ -1,7 +1,7 @@
 # ExamSeat — Examination Seating Allocation Rules
 
-> **Current Status (Phase 3B):** Student Master, Physical Room/Bench Layouts, Examinations, Sessions, Reusable Subjects, Student Eligibility, and Elective Groups are implemented.
-> **Allocation & PDF Generation:** No seating allocation algorithm is implemented yet. Physical `SeatPosition` entities and `StudentEligibility` / `ElectiveGroup` records remain cleanly decoupled so the future seating engine can consume university-verified policies.
+> **Current Status (Phase 4):** Deterministic regular & elective seating allocation engines, preview-before-commit workflow, policy governance (`allocation_policy_rules`), conflict detection, manual adjustments with audit trail, and versioned regeneration are implemented.
+> **Provisional Safeguard:** Any run executed while `V-01`–`V-10` remain `UNRESOLVED` is stamped **`PROVISIONAL — UNIVERSITY RULES NOT FULLY CONFIRMED`** and transitions to `REVIEW_REQUIRED`. Official Excel/PDF exports (`V-10`) remain deferred to Phase 5.
 
 ---
 

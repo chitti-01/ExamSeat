@@ -1,6 +1,6 @@
 # ExamSeat — Database Design
 
-## 1. Current Schema Status (Phase 3B Implemented)
+## 1. Current Schema Status (Phase 4 Implemented)
 
 - **Database Engine**: PostgreSQL 16 (`postgres:16-alpine` via Docker Compose) with persistent named volume `examseat_pgdata`.
 - **ORM Base**: `app.core.database.Base` (SQLAlchemy 2.0 `DeclarativeBase`) configured with deterministic Alembic constraint naming conventions (`pk_`, `fk_`, `uq_`, `ix_`, `ck_`).
@@ -8,8 +8,9 @@
   1. `5ca54df2a55f_create_student_management_tables.py` (Phase 2: `branches`, `students`, `student_imports`, `student_import_rows`)
   2. `6f988bf2b9cb_create_block_room_bench_seat_tables.py` (Phase 3A: `blocks`, `rooms`, `benches`, `seat_positions`)
   3. `d97e8cf2b558_create_examination_subject_session_.py` (Phase 3B: `examinations`, `examination_sessions`, `subjects`, `examination_subjects`, `elective_groups`, `student_eligibilities`, `examination_imports`, `examination_import_rows`)
+  4. `886944e3e2f8_create_seating_allocation_tables.py` (Phase 4: `allocation_policy_rules`, `seating_allocations`, `seating_assignments`, `allocation_conflicts`, `allocation_audit_logs`)
 
-Seating plan and seat assignment tables remain planned for Phases 4–5 after university rules verification.
+Official printable PDF/Excel export templates remain scheduled for Phase 5 (`V-10`).
 
 ---
 
@@ -49,7 +50,31 @@ Seating plan and seat assignment tables remain planned for Phases 4–5 after un
 
 ---
 
-## 4. Entity Relationship Overview
+## 4. Phase 4 Seating Allocation, Policy, Conflict & Audit Tables
+
+### 4.1 `allocation_policy_rules`
+- Central governance catalog tracking `R-01`..`R-06` and `V-01`..`V-10`: `id`, `rule_id` (unique indexed), `rule_name`, `classification` (`CONFIRMED`, `INFERRED`, `CONFIGURABLE`, `UNRESOLVED`), `configured_value` (`JSONB` / `JSON`), `description`, `confirmation_status` (`confirmed`, `unconfirmed`, `pending_university_review`), `source_or_justification`, `is_active`, timestamps.
+
+### 4.2 `seating_allocations`
+- Versioned allocation runs: `id`, `examination_session_id` (`FK -> examination_sessions.id` `RESTRICT`), `allocation_name`, `allocation_type` (`regular`, `elective`, `combined`), `version_number` (`>= 1`), `supersedes_allocation_id` (self-referential `FK -> seating_allocations.id` `SET NULL`), `status` (`DRAFT`, `GENERATING`, `GENERATED`, `REVIEW_REQUIRED`, `APPROVED`, `PUBLISHED`, `ARCHIVED`, `FAILED`), `policy_snapshot` (`JSONB` / `JSON`), `provisional_label`, student/seat/room/conflict counters, `is_provisional`, `created_by`, `approved_by`, `approved_at`, `notes`, timestamps.
+- Unique constraint: `(examination_session_id, allocation_type, version_number)`.
+- Composite index: `(examination_session_id, status)`.
+
+### 4.3 `seating_assignments`
+- Physical seat placements: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `student_id` (`FK -> students.id` `RESTRICT`), `examination_subject_id` (`FK -> examination_subjects.id` `RESTRICT`), `elective_group_id` (nullable `FK -> elective_groups.id` `SET NULL`), `room_id`, `bench_id`, `seat_position_id`, `assignment_order` (`>= 1`), `assignment_status` (`assigned`, `reassigned`, `swapped`, `reserved`), `seat_role_hint`, `is_manual_override`, `override_reason`, timestamps.
+- Hard uniqueness constraints: `uq_seating_assignments_allocation_seat (allocation_id, seat_position_id)` and `uq_seating_assignments_allocation_student (allocation_id, student_id)`.
+- Composite indexes: `(allocation_id, room_id)` and `(allocation_id, bench_id)`.
+
+### 4.4 `allocation_conflicts`
+- Conflict and unresolved rule disclosures per run: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `conflict_code`, `severity` (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFORMATIONAL`), `rule_id`, `message`, `recommended_resolution`, `affected_student_ids`, `affected_room_ids`, `affected_seat_ids`, `resolution_status` (`open`, `acknowledged`, `resolved`, `dismissed`), `resolution_notes`, `resolved_at`, timestamps.
+
+### 4.5 `allocation_audit_logs`
+- Immutable history log: `id`, `allocation_id` (`FK -> seating_allocations.id` `CASCADE`), `action`, `entity_type`, `entity_id`, `old_value`, `new_value`, `reason`, `performed_by`, `created_at`.
+- Composite index: `(allocation_id, created_at)`.
+
+---
+
+## 5. Entity Relationship Overview
 
 ```mermaid
 erDiagram
@@ -67,4 +92,12 @@ erDiagram
     EXAMINATION_SUBJECTS ||--o{ STUDENT_ELIGIBILITIES : registers
     ELECTIVE_GROUPS ||--o{ STUDENT_ELIGIBILITIES : groups
     EXAMINATION_IMPORTS ||--o{ EXAMINATION_IMPORT_ROWS : tracks
+    EXAMINATION_SESSIONS ||--o{ SEATING_ALLOCATIONS : runs
+    SEATING_ALLOCATIONS ||--o{ SEATING_ALLOCATIONS : supersedes
+    SEATING_ALLOCATIONS ||--o{ SEATING_ASSIGNMENTS : contains
+    STUDENTS ||--o{ SEATING_ASSIGNMENTS : seated_as
+    EXAMINATION_SUBJECTS ||--o{ SEATING_ASSIGNMENTS : writes
+    SEAT_POSITIONS ||--o{ SEATING_ASSIGNMENTS : occupies
+    SEATING_ALLOCATIONS ||--o{ ALLOCATION_CONFLICTS : reports
+    SEATING_ALLOCATIONS ||--o{ ALLOCATION_AUDIT_LOGS : audits
 ```

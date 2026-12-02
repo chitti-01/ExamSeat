@@ -1,6 +1,9 @@
 """SQLAlchemy ORM models package."""
 
 from app.core.database import Base
+from app.models.allocation_audit_log import AllocationAuditLog
+from app.models.allocation_conflict import AllocationConflict
+from app.models.allocation_policy import AllocationPolicyRule
 from app.models.base import TimestampMixin
 from app.models.bench import Bench
 from app.models.block import Block
@@ -12,6 +15,8 @@ from app.models.examination_session import ExaminationSession
 from app.models.examination_subject import ExaminationSubject
 from app.models.room import Room
 from app.models.seat_position import SeatPosition
+from app.models.seating_allocation import SeatingAllocation
+from app.models.seating_assignment import SeatingAssignment
 from app.models.student import Student
 from app.models.student_eligibility import StudentEligibility
 from app.models.student_import import StudentImport, StudentImportRow
@@ -36,4 +41,9 @@ __all__ = [
     "StudentEligibility",
     "ExaminationImport",
     "ExaminationImportRow",
+    "AllocationPolicyRule",
+    "SeatingAllocation",
+    "SeatingAssignment",
+    "AllocationConflict",
+    "AllocationAuditLog",
 ]

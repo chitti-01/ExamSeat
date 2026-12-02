@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
+    allocations,
     benches,
     blocks,
     branches,
@@ -35,3 +36,5 @@ api_v1_router.include_router(subjects.router)
 api_v1_router.include_router(eligibilities.router)
 api_v1_router.include_router(elective_groups.router)
 api_v1_router.include_router(examination_imports.router)
+api_v1_router.include_router(allocations.router)
+api_v1_router.include_router(allocations.policy_router)
