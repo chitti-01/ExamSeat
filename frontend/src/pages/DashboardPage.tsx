@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { useExaminationStats } from "@/hooks/useExaminations";
 import { useApiHealth, useDatabaseHealth } from "@/hooks/useHealth";
 import { useRoomStats } from "@/hooks/useRooms";
 import { useStudentStats } from "@/hooks/useStudents";
@@ -34,13 +35,19 @@ const PHASE_WORKFLOW_ITEMS = [
     detail: "Reusable student registry, configurable branches, USN parser, and Excel import wizard.",
   },
   {
-    phase: "Phase 3A (Active)",
+    phase: "Phase 3A (Complete)",
     title: "Blocks, Rooms & Physical Bench Layouts",
-    status: "In Progress",
+    status: "Done",
     detail: "Campus blocks, examination halls, mixed 3-seater/2-seater layout editor, and live capacity.",
   },
   {
-    phase: "Phase 3B–5",
+    phase: "Phase 3B (Active)",
+    title: "Examinations, Subjects & Student Eligibility",
+    status: "Done",
+    detail: "Examinations, sessions, reusable subjects, eligibility Excel imports, and elective groups.",
+  },
+  {
+    phase: "Phase 4–5",
     title: "Seating Allocation & Official Reports",
     status: "Planned",
     detail: "Regular/elective seating engines plus Excel (OpenPyXL) and PDF (ReportLab) exports.",
@@ -52,18 +59,21 @@ export function DashboardPage() {
   const dbHealth = useDatabaseHealth();
   const studentStats = useStudentStats();
   const roomStats = useRoomStats();
+  const examStats = useExaminationStats();
 
   const handleRefreshHealth = () => {
     void apiHealth.refetch();
     void dbHealth.refetch();
     void studentStats.refetch();
     void roomStats.refetch();
+    void examStats.refetch();
   };
 
   const apiConnected = apiHealth.isSuccess && apiHealth.data.status === "ok";
   const dbConnected = dbHealth.isSuccess && dbHealth.data.database === "connected";
   const hasLiveStudentCount = studentStats.isSuccess;
   const hasLiveRoomStats = roomStats.isSuccess;
+  const hasLiveExamStats = examStats.isSuccess;
 
   const statCards = [
     {
@@ -86,10 +96,12 @@ export function DashboardPage() {
     },
     {
       title: "Upcoming Examinations",
-      value: "—",
-      helperText: "Placeholder metric. Scheduled examination sessions will appear once configured.",
+      value: hasLiveExamStats ? examStats.data.upcoming_examinations.toLocaleString() : "—",
+      helperText: hasLiveExamStats
+        ? `${examStats.data.active_sessions} active sessions · ${examStats.data.eligible_student_count} eligible registrations · ${examStats.data.pending_imports} pending / ${examStats.data.failed_imports} error imports.`
+        : "Connect to the API/database to display examination statistics.",
       icon: CalendarDays,
-      isPlaceholder: true,
+      isPlaceholder: !hasLiveExamStats,
     },
     {
       title: "Generated Seating Plans",
@@ -127,9 +139,9 @@ export function DashboardPage() {
       <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1e3a5f]" />
         <div className="text-xs leading-relaxed text-slate-600">
-          <span className="font-semibold text-slate-800">Phase 3A Active:</span> Student Management and Blocks &amp;
-          Rooms physical layout configuration are active. Examination and Seating Plan metrics remain explicit
-          placeholders until Phases 3B–4.
+          <span className="font-semibold text-slate-800">Phase 3B Active:</span> Student Management, Blocks &amp;
+          Rooms, and Examinations / Eligibility Management are active. Generated Seating Plans remain an explicit
+          placeholder until university rules V-01..V-10 are verified for the seating engine.
         </div>
       </div>
 
@@ -222,7 +234,7 @@ export function DashboardPage() {
                     <p className="text-sm font-medium text-slate-900">{item.title}</p>
                     <p className="text-xs text-slate-500">{item.detail}</p>
                   </div>
-                  <Badge variant={idx <= 1 ? "success" : idx === 2 ? "default" : "outline"} className="shrink-0">
+                  <Badge variant={idx <= 3 ? "success" : "outline"} className="shrink-0">
                     {item.status}
                   </Badge>
                 </div>

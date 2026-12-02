@@ -1,49 +1,28 @@
 # ExamSeat — Development Roadmap
 
 ## Phase 1: Project Initialization & Foundation *(Completed)*
-- Monorepo scaffolding (`frontend/`, `backend/`, `infrastructure/`, `docs/`).
-- PostgreSQL 16 Docker Compose setup with persistent volume `examseat_pgdata` and health check.
-- FastAPI core, SQLAlchemy 2.0 + Alembic baseline, structured JSON logging, centralized error handling, and health endpoints.
-- React + TypeScript + Vite + Tailwind CSS v4 + shadcn/ui administration shell.
-
----
+- Monorepo scaffolding, PostgreSQL 16 Docker Compose, FastAPI core, SQLAlchemy 2.0 + Alembic baseline, and React admin shell.
 
 ## Phase 2: Student Management & Guided Excel Import *(Completed on `feature/student-management`)*
-- Configurable `Branch` master (`branches` table + `/api/v1/branches` APIs + Branch Manager UI).
-- Reusable `Student` master (`students` table + `/api/v1/students` CRUD, search, filters, sorting, pagination, soft deactivation).
-- Configurable `UsnParserService` (`2082408047` hypothesis pattern, ambiguity & unknown-branch warnings).
-- Guided 7-step Excel import workflow (`.xlsx`/`.xls`), conflict policies (`insert_only`, `update_existing`, `skip_existing`), transaction rollback protection, and `.xlsx` failed-row downloads.
-
----
+- Configurable `Branch` master, reusable `Student` master, configurable `UsnParserService` (`2082408047` hypothesis), and guided 7-step Excel student onboarding.
 
 ## Phase 3A: Block, Room & Physical Seating Configuration *(Completed on `feature/room-management`)*
-- `Block`, `Room`, `Bench`, and `SeatPosition` relational schema (`6f988bf2b9cb` Alembic migration).
-- Block CRUD + safe deletion (blocks deletion if rooms are associated).
-- Room CRUD + search, block/floor/status filters, soft deactivation.
-- Visual desktop Room Layout Editor supporting mixed **Three-Seater** and **Two-Seater** benches, custom row/column grid placement, bench type switching, and individual seat activation/deactivation.
-- Authoritative backend capacity calculator (`calculated_capacity = total active seats on active benches`).
+- `Block`, `Room`, `Bench`, and `SeatPosition` relational schema, visual Room Layout Editor (mixed 3-seater/2-seater benches, seat toggles), and authoritative backend capacity calculator.
 
----
+## Phase 3B: Examination, Subject, Session & Student Eligibility Management *(Completed on `feature/examination-management`)*
+- `Examination`, `ExaminationSession`, reusable `Subject`, `ExaminationSubject`, `ElectiveGroup`, `StudentEligibility`, and `ExaminationImport` / `ExaminationImportRow` models & Alembic migration (`d97e8cf2b558`).
+- Configurable examination types & session labels, time-overlap & date-window validation, safe archival/deletion.
+- Guided Excel examination eligibility import validating strictly against the Student master registry (rejecting unknown USNs without auto-creating students), plus `.xlsx` failed-row reports and multi-branch elective groups.
+- Full frontend Examination Management workspace and live Dashboard statistics.
 
-## Phase 3B: Examinations & Regular Seating Allocation Engine *(Next)*
-**Prerequisites:** Confirmation of university rules `V-02`, `V-03`, `V-04`, `V-07`, `V-08`, and `V-09` in `docs/ALLOCATION_RULES.md`.
-- `examinations`, `exam_sessions`, `subjects`, and `exam_registrations` management.
-- Regular seating allocation engine (`app/services/allocation/`) applying Senior/Junior bench policies onto physical `SeatPosition` entities.
-
----
-
-## Phase 4: Elective Examination Seating Engine
-**Prerequisites:** Confirmation of elective overflow and room-sharing rules (`V-05`, `V-06`).
-- Dedicated elective allocation workflow (`app/services/elective/`) isolated from regular seating.
-
----
+## Phase 4: Regular & Elective Seating Allocation Engines *(Next)*
+**Prerequisites:** Formal university confirmation of unresolved rules `V-01` through `V-09` in `docs/ALLOCATION_RULES.md`.
+- Regular seating allocation engine (`app/services/allocation/`) mapping `Senior – Junior – Senior` (3-seater) and `Junior – Senior` (2-seater) onto physical `SeatPosition` entities.
+- Elective seating allocation engine (`app/services/elective/`) with configurable room/block grouping and conflict reporting when cohorts exceed capacity.
 
 ## Phase 5: Official Reports & Exports (Excel & PDF)
 **Prerequisites:** Confirmation of official university templates (`V-10`).
-- OpenPyXL Excel room-wise seating exports (`app/services/excel/`).
-- ReportLab official examination notice PDFs and invigilator seating charts (`app/services/pdf/`).
-
----
+- OpenPyXL Excel room-wise seating exports and ReportLab printable PDF hall notices & invigilator charts.
 
 ## Phase 6: Authentication, Audit & Production Hardening
-- Role-based access control, audit trails, CI/CD, and production deployment hardening.
+- Role-based access control, audit logs, CI/CD, and production deployment hardening.

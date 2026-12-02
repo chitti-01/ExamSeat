@@ -5,10 +5,17 @@ from app.models.base import TimestampMixin
 from app.models.bench import Bench
 from app.models.block import Block
 from app.models.branch import Branch
+from app.models.elective_group import ElectiveGroup
+from app.models.examination import Examination
+from app.models.examination_import import ExaminationImport, ExaminationImportRow
+from app.models.examination_session import ExaminationSession
+from app.models.examination_subject import ExaminationSubject
 from app.models.room import Room
 from app.models.seat_position import SeatPosition
 from app.models.student import Student
+from app.models.student_eligibility import StudentEligibility
 from app.models.student_import import StudentImport, StudentImportRow
+from app.models.subject import Subject
 
 __all__ = [
     "Base",
@@ -21,4 +28,12 @@ __all__ = [
     "Room",
     "Bench",
     "SeatPosition",
+    "Examination",
+    "ExaminationSession",
+    "Subject",
+    "ExaminationSubject",
+    "ElectiveGroup",
+    "StudentEligibility",
+    "ExaminationImport",
+    "ExaminationImportRow",
 ]
