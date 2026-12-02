@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import branches, health, student_imports, students
+from app.api.v1.endpoints import benches, blocks, branches, health, rooms, student_imports, students
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -12,3 +12,6 @@ api_v1_router.include_router(health.router)
 api_v1_router.include_router(branches.router)
 api_v1_router.include_router(students.router)
 api_v1_router.include_router(student_imports.router)
+api_v1_router.include_router(blocks.router)
+api_v1_router.include_router(rooms.router)
+api_v1_router.include_router(benches.router)

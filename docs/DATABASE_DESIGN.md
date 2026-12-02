@@ -1,53 +1,75 @@
 # ExamSeat — Database Design
 
-## 1. Current Schema Status (Phase 2 Implemented)
+## 1. Current Schema Status (Phase 3A Implemented)
 
 - **Database Engine**: PostgreSQL 16 (`postgres:16-alpine` via Docker Compose) with persistent named volume `examseat_pgdata`.
 - **ORM Base**: `app.core.database.Base` (SQLAlchemy 2.0 `DeclarativeBase`) configured with deterministic Alembic constraint naming conventions (`pk_`, `fk_`, `uq_`, `ix_`, `ck_`).
-- **Alembic Baseline Migration**: `5ca54df2a55f_create_student_management_tables.py` creates the four Phase 2 Student Management tables:
-  1. `branches`
-  2. `students`
-  3. `student_imports`
-  4. `student_import_rows`
+- **Alembic Migrations**:
+  1. `5ca54df2a55f_create_student_management_tables.py` (Phase 2: `branches`, `students`, `student_imports`, `student_import_rows`)
+  2. `6f988bf2b9cb_create_block_room_bench_seat_tables.py` (Phase 3A: `blocks`, `rooms`, `benches`, `seat_positions`)
 
-Tables for blocks/rooms, examinations, seating plans, and seat assignments remain planned for Phases 3–5.
+Examination scheduling, seating plans, and seat assignments remain planned for Phases 3B–4.
 
 ---
 
-## 2. Implemented Phase 2 Tables
+## 2. Phase 2 Tables (Student Management)
 
-### 2.1 `branches` (Configurable Branch Master)
-Stores university academic branches without hardcoding branch codes in application logic.
+- `branches`: Configurable academic branch codes (`code`, `name`, `display_name`, `is_active`).
+- `students`: Central reusable student master (`usn`, `first_name`, `middle_name`, `last_name`, `full_name`, `branch_id`, `admission_year`, `current_academic_year`, `semester`, `section`, `email`, `phone`, `is_active`, `deactivated_at`).
+- `student_imports` & `student_import_rows`: Guided Excel import batch audit and row-level diagnostics.
+
+---
+
+## 3. Phase 3A Tables (Physical Infrastructure: Blocks, Rooms, Benches & Seat Positions)
+
+### 3.1 `blocks`
+University buildings housing examination halls.
 - `id` (`UUID`, PK)
 - `code` (`VARCHAR(32)`, unique, indexed, non-empty check)
 - `name` (`VARCHAR(150)`, non-empty check)
-- `display_name` (`VARCHAR(100)`, non-empty check)
-- `is_active` (`BOOLEAN`, indexed, server default `true`)
+- `description` (`TEXT`, nullable), `location` (`VARCHAR(200)`, nullable)
+- `is_active` (`BOOLEAN`, indexed, default `true`)
 - `created_at`, `updated_at` (`TIMESTAMPTZ`)
 
-### 2.2 `students` (Reusable Central Student Master)
-Independent of any single examination so students are reused across internal tests, regular exams, and supplementary exams.
+### 3.2 `rooms`
+Physical examination rooms belonging to a Block.
 - `id` (`UUID`, PK)
-- `usn` (`VARCHAR(64)`, unique, indexed, normalized uppercase without whitespace)
-- `first_name` (`VARCHAR(100)`), `middle_name` (`VARCHAR(100)`, nullable), `last_name` (`VARCHAR(100)`), `full_name` (`VARCHAR(255)`, indexed)
-- `branch_id` (`UUID`, FK -> `branches.id`, `ON DELETE RESTRICT`, indexed)
-- `admission_year` (`INTEGER`, indexed, check `1990..2100`)
-- `current_academic_year` (`INTEGER`, nullable, check `1..10`)
-- `semester` (`INTEGER`, nullable, indexed, check `1..16`)
-- `section` (`VARCHAR(16)`, nullable)
-- `email` (`VARCHAR(255)`, nullable), `phone` (`VARCHAR(32)`, nullable)
-- `is_active` (`BOOLEAN`, indexed, server default `true`), `deactivated_at` (`TIMESTAMPTZ`, nullable — supports soft deactivation without losing audit integrity)
-- Composite index: `ix_students_branch_admission_active (branch_id, admission_year, is_active)`
-- `created_at`, `updated_at` (`TIMESTAMPTZ`)
+- `block_id` (`UUID`, FK -> `blocks.id`, `ON DELETE RESTRICT`, indexed)
+- `room_number` (`VARCHAR(32)`), `room_name` (`VARCHAR(150)`, nullable)
+- `floor_number` (`INTEGER`, indexed, check `-5..100`)
+- `room_type` (`VARCHAR(50)`, indexed, default `'classroom'`)
+- `is_active` (`BOOLEAN`, indexed, default `true`), `deactivated_at` (`TIMESTAMPTZ`, nullable)
+- `notes` (`TEXT`, nullable)
+- Unique constraint: `uq_rooms_block_id_room_number (block_id, room_number)`
+- Composite index: `ix_rooms_block_floor_active (block_id, floor_number, is_active)`
+- Notice: **no stored manual capacity column** — room capacity is always derived from `benches` and `seat_positions`.
 
-### 2.3 `student_imports` & `student_import_rows` (Guided Excel Import Audit)
-- `student_imports`: tracks uploaded `.xlsx`/`.xls` file metadata, selected worksheet, JSONB column mapping, chosen conflict policy (`insert_only`, `update_existing`, `skip_existing`), status (`uploaded`, `previewed`, `committed`, `failed`), preview summary counts, final commit counts, and `committed_at`.
-- `student_import_rows`: tracks per-row Excel `row_number`, `raw_data` (JSONB), `normalized_data` (JSONB), `normalized_usn` (indexed), `status` (indexed), `action_taken`, `validation_errors` (JSONB list), `warnings` (JSONB list), and optional `student_id` (`FK -> students.id`, `ON DELETE SET NULL`).
-- Composite index: `ix_student_import_rows_import_status (import_id, status)`.
+### 3.3 `benches`
+Individual physical benches inside a Room, supporting mixed layouts and future bench types.
+- `id` (`UUID`, PK)
+- `room_id` (`UUID`, FK -> `rooms.id`, `ON DELETE CASCADE`, indexed)
+- `bench_number` (`VARCHAR(32)`), `bench_type` (`VARCHAR(32)`, indexed — `'three_seater'`, `'two_seater'`, extensible)
+- `seat_count` (`INTEGER`, check `1..10`)
+- `row_number` (`INTEGER`, check `>= 1`), `column_number` (`INTEGER`, check `>= 1`)
+- `is_active` (`BOOLEAN`, indexed, default `true`), `notes` (`TEXT`, nullable)
+- Unique constraints:
+  - `uq_benches_room_id_bench_number (room_id, bench_number)`
+  - `uq_benches_room_id_row_column (room_id, row_number, column_number)`
+- Composite index: `ix_benches_room_active (room_id, is_active)`
+
+### 3.4 `seat_positions`
+Individual physical seating slots on each bench.
+- `id` (`UUID`, PK)
+- `bench_id` (`UUID`, FK -> `benches.id`, `ON DELETE CASCADE`, indexed)
+- `position_index` (`INTEGER`, check `1..10`)
+- `position_label` (`VARCHAR(32)`, e.g. `'LEFT'`, `'MIDDLE'`, `'RIGHT'`)
+- `seat_number` (`VARCHAR(64)`)
+- `is_active` (`BOOLEAN`, indexed, default `true`)
+- Unique constraint: `uq_seat_positions_bench_id_position_index (bench_id, position_index)`
 
 ---
 
-## 3. Planned Domain Tables (Phases 3–5)
+## 4. Entity Relationship Overview
 
 ```mermaid
 erDiagram
@@ -55,20 +77,13 @@ erDiagram
     STUDENT_IMPORTS ||--o{ STUDENT_IMPORT_ROWS : tracks
     STUDENTS ||--o{ STUDENT_IMPORT_ROWS : links
     BLOCKS ||--o{ ROOMS : contains
-    ROOMS ||--o{ ROOM_BENCH_CONFIGURATIONS : defines
-    STUDENTS ||--o{ EXAM_REGISTRATIONS : enrolls
-    EXAMINATIONS ||--o{ EXAM_SESSIONS : schedules
-    EXAM_SESSIONS ||--o{ EXAM_REGISTRATIONS : includes
-    EXAM_SESSIONS ||--o{ SEATING_PLANS : generates
-    SEATING_PLANS ||--o{ SEAT_ASSIGNMENTS : contains
+    ROOMS ||--o{ BENCHES : arranges
+    BENCHES ||--o{ SEAT_POSITIONS : defines
 ```
-
-- **Blocks & Rooms (Phase 3)**: `blocks`, `rooms`, `room_bench_configurations` (physical capacity derived from two-seater and three-seater bench counts).
-- **Examinations & Seating (Phases 3–4)**: `examinations`, `exam_sessions`, `subjects`, `exam_registrations`, `seating_plans`, `seat_assignments`.
 
 ---
 
-## 4. Migration Standards
+## 5. Migration Standards
 
-- All schema changes are managed via Alembic migrations in `backend/alembic/versions/`.
-- Never drop or recreate tables containing production/dev student records; write incremental `upgrade()` / `downgrade()` revisions.
+- All schema changes are managed incrementally via Alembic migrations in `backend/alembic/versions/`.
+- Never drop or recreate existing tables when adding new domain modules.
