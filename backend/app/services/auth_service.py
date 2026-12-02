@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import uuid
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -50,39 +51,47 @@ class AuthService:
                 details={"user_count": count},
             )
 
-        user = User(
-            username=payload.username,
-            email=payload.email,
-            full_name=payload.full_name.strip(),
-            password_hash=hash_password(payload.password),
-            role="SUPER_ADMIN",
-            is_active=True,
-            token_version=1,
-            assigned_room_ids=[],
-            last_login_at=datetime.now(timezone.utc),
-        )
-        db.add(user)
-        db.flush()
+        try:
+            user = User(
+                username=payload.username,
+                email=payload.email,
+                full_name=payload.full_name,
+                password_hash=hash_password(payload.password),
+                role="SUPER_ADMIN",
+                is_active=True,
+                token_version=1,
+                assigned_room_ids=[],
+                last_login_at=datetime.now(timezone.utc),
+            )
+            db.add(user)
+            db.flush()
 
-        record_system_audit(
-            db,
-            actor=user,
-            action="BOOTSTRAP_SUPER_ADMIN",
-            entity_type="user",
-            entity_id=str(user.id),
-            new_value={"username": user.username, "role": user.role},
-            reason="Initial system administrator provisioned.",
-            ip_address=ip_address,
-        )
-        token, expires_in = create_access_token(
-            user_id=user.id,
-            username=user.username,
-            role=user.role,
-            token_version=user.token_version,
-            settings=settings,
-        )
-        db.commit()
-        db.refresh(user)
+            record_system_audit(
+                db,
+                actor=user,
+                action="BOOTSTRAP_SUPER_ADMIN",
+                entity_type="user",
+                entity_id=str(user.id),
+                new_value={"username": user.username, "role": user.role},
+                reason="Initial system administrator provisioned.",
+                ip_address=ip_address,
+            )
+            token, expires_in = create_access_token(
+                user_id=user.id,
+                username=user.username,
+                role=user.role,
+                token_version=user.token_version,
+                settings=settings,
+            )
+            db.commit()
+            db.refresh(user)
+        except IntegrityError as exc:
+            db.rollback()
+            raise ConflictError("Initial SUPER_ADMIN bootstrap failed due to conflicting user records.") from exc
+        except Exception:
+            db.rollback()
+            raise
+
         return TokenResponse(
             access_token=token,
             expires_in_seconds=expires_in,

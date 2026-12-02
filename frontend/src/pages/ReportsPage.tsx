@@ -85,8 +85,10 @@ function formatBytes(bytes: number): string {
 
 export function ReportsPage() {
   const auth = useOptionalAuth();
-  const canGenerate = !auth?.user || auth.hasRole("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN");
+  const canGenerate = !auth?.user || auth.hasRole("SUPER_ADMIN", "EXAM_CONTROLLER", "ADMIN", "INVIGILATOR");
 
+  const [selectedExamId, setSelectedExamId] = useState<string>("");
+  const [selectedSessionId, setSelectedSessionId] = useState<string>("");
   const [selectedAllocationId, setSelectedAllocationId] = useState<string>("");
   const [reportType, setReportType] = useState<ReportType>("room_seating_pdf");
   const [orientation, setOrientation] = useState<PaperOrientation>("landscape");
@@ -96,9 +98,46 @@ export function ReportsPage() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const allocationsQuery = useAllocations({ page: 1, page_size: 50 });
-  const allocations = allocationsQuery.data?.items ?? [];
+  const rawAllocations = allocationsQuery.data?.items ?? [];
 
-  const activeAllocationId = selectedAllocationId || allocations[0]?.id || "";
+  const examOptions = useMemo(() => {
+    const map = new Map<string, { id: string; code: string; name: string }>();
+    for (const a of rawAllocations) {
+      if (!map.has(a.examination_id)) {
+        map.set(a.examination_id, { id: a.examination_id, code: a.examination_code, name: a.examination_name });
+      }
+    }
+    return Array.from(map.values());
+  }, [rawAllocations]);
+
+  const sessionOptions = useMemo(() => {
+    const map = new Map<string, { id: string; label: string }>();
+    for (const a of rawAllocations) {
+      if (selectedExamId && a.examination_id !== selectedExamId) continue;
+      if (!map.has(a.examination_session_id)) {
+        map.set(a.examination_session_id, {
+          id: a.examination_session_id,
+          label: `${a.exam_date} · ${a.session_name}`,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [rawAllocations, selectedExamId]);
+
+  const allocations = useMemo(
+    () =>
+      rawAllocations.filter((a) => {
+        if (selectedExamId && a.examination_id !== selectedExamId) return false;
+        if (selectedSessionId && a.examination_session_id !== selectedSessionId) return false;
+        return true;
+      }),
+    [rawAllocations, selectedExamId, selectedSessionId],
+  );
+
+  const activeAllocationId =
+    (selectedAllocationId && allocations.some((a) => a.id === selectedAllocationId)
+      ? selectedAllocationId
+      : allocations[0]?.id) || "";
   const activeAllocation = useMemo(
     () => allocations.find((item) => item.id === activeAllocationId) ?? null,
     [allocations, activeAllocationId],
@@ -208,7 +247,52 @@ export function ReportsPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-1.5">
+              <label htmlFor="report-exam" className="text-xs font-medium text-slate-700">
+                Examination Filter
+              </label>
+              <Select
+                id="report-exam"
+                value={selectedExamId}
+                onChange={(e) => {
+                  setSelectedExamId(e.target.value);
+                  setSelectedSessionId("");
+                  setSelectedAllocationId("");
+                  setRoomId("");
+                }}
+              >
+                <option value="">All Examinations</option>
+                {examOptions.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    {ex.code} — {ex.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="report-session" className="text-xs font-medium text-slate-700">
+                Session Filter
+              </label>
+              <Select
+                id="report-session"
+                value={selectedSessionId}
+                onChange={(e) => {
+                  setSelectedSessionId(e.target.value);
+                  setSelectedAllocationId("");
+                  setRoomId("");
+                }}
+              >
+                <option value="">All Sessions</option>
+                {sessionOptions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
             <div className="space-y-1.5">
               <label htmlFor="report-allocation" className="text-xs font-medium text-slate-700">
                 Seating Allocation Run

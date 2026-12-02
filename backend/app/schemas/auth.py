@@ -13,8 +13,32 @@ def _validate_password_strength(value: str) -> str:
     if len(value) < 8:
         raise ValueError("Password must be at least 8 characters long.")
     if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
-        raise ValueError("Password must contain at least one letter and one digit.")
+        raise ValueError("Password must be at least 8 characters and include at least one letter and one number.")
     return value
+
+
+def _clean_username(value: str) -> str:
+    cleaned = value.strip().lower()
+    if len(cleaned) < 3 or any(ch.isspace() for ch in cleaned):
+        raise ValueError("Username must be at least 3 characters with no spaces.")
+    return cleaned
+
+
+def _clean_full_name(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError("Full name is required.")
+    return cleaned
+
+
+def _clean_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if any(ch.isspace() for ch in cleaned) or cleaned.count("@") != 1:
+        raise ValueError("Valid email address is required.")
+    local, domain = cleaned.split("@", 1)
+    if not local or "." not in domain or any(not part for part in domain.split(".")):
+        raise ValueError("Valid email address is required.")
+    return cleaned
 
 
 class BootstrapStatusResponse(BaseModel):
@@ -35,18 +59,17 @@ class BootstrapAdminRequest(BaseModel):
     @field_validator("username")
     @classmethod
     def clean_username(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if len(cleaned) < 3 or " " in cleaned:
-            raise ValueError("Username must be at least 3 non-space characters.")
-        return cleaned
+        return _clean_username(v)
+
+    @field_validator("full_name")
+    @classmethod
+    def clean_full_name(cls, v: str) -> str:
+        return _clean_full_name(v)
 
     @field_validator("email")
     @classmethod
     def clean_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
-            raise ValueError("Valid email address is required.")
-        return cleaned
+        return _clean_email(v)
 
     @field_validator("password")
     @classmethod
@@ -102,18 +125,17 @@ class UserCreateRequest(BaseModel):
     @field_validator("username")
     @classmethod
     def clean_username(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if len(cleaned) < 3 or " " in cleaned:
-            raise ValueError("Username must be at least 3 non-space characters.")
-        return cleaned
+        return _clean_username(v)
+
+    @field_validator("full_name")
+    @classmethod
+    def clean_full_name(cls, v: str) -> str:
+        return _clean_full_name(v)
 
     @field_validator("email")
     @classmethod
     def clean_email(cls, v: str) -> str:
-        cleaned = v.strip().lower()
-        if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
-            raise ValueError("Valid email address is required.")
-        return cleaned
+        return _clean_email(v)
 
     @field_validator("password")
     @classmethod
@@ -136,10 +158,14 @@ class UserUpdateRequest(BaseModel):
     def clean_email(cls, v: str | None) -> str | None:
         if v is None:
             return None
-        cleaned = v.strip().lower()
-        if "@" not in cleaned or "." not in cleaned.split("@")[-1]:
-            raise ValueError("Valid email address is required.")
-        return cleaned
+        return _clean_email(v)
+
+    @field_validator("full_name")
+    @classmethod
+    def clean_full_name(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _clean_full_name(v)
 
     @field_validator("password")
     @classmethod

@@ -1,7 +1,8 @@
 # ExamSeat — Final Security Audit & Hardening Checklist
 
 ## 1. Authentication & Credential Security
-- **Password Hashing**: Salted `hashlib.scrypt` (`n=16384`, `r=8`, `p=1`) with constant-time comparison (`hmac.compare_digest`). No plaintext or reversible passwords are ever stored or returned by schemas.
+- **Password Hashing & Validation Redaction**: Salted `hashlib.scrypt` (`n=16384`, `r=8`, `p=1`) with constant-time comparison (`hmac.compare_digest`). No plaintext passwords are stored, returned in schemas, or leaked in validation errors — [`exceptions.py`](file:///e:/ExamSeat/backend/app/core/exceptions.py) redacts `"input"` to `"[REDACTED]"` for all sensitive fields (`password`, `new_password`, `current_password`, `secret`, `token`, `api_key`) and logs only field names (`fields`) without values.
+- **Last Active SUPER_ADMIN Guard**: [`auth_service.py`](file:///e:/ExamSeat/backend/app/services/auth_service.py) rejects demoting or deactivating the last active `SUPER_ADMIN` account (`409 Conflict`).
 - **Session Tokens**: HS256 signed JWT Bearer tokens containing `sub`, `username`, `role`, `ver` (`token_version`), `iat`, `exp`, and `jti`. `POST /api/v1/auth/logout`, role mutations, and account deactivation immediately increment `User.token_version`, invalidating previously issued JWTs cleanly.
 - **Brute-Force Protection**: In-memory sliding-window [`LoginRateLimiter`](file:///e:/ExamSeat/backend/app/core/security.py) keys attempts per `(ip_address, username)` and enforces HTTP `429 Too Many Requests` (`TooManyRequestsError`). Note: in multi-worker/multi-replica horizontal deployments behind Nginx, backing rate limiting at the reverse-proxy layer (`limit_req_zone`) is recommended in addition to per-worker defense.
 - **Initial Bootstrap Safety**: `POST /api/v1/auth/bootstrap` is strictly enabled only when `SELECT count(id) FROM users == 0`; subsequent requests fail with `409 Conflict`.

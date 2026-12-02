@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { GraduationCap, Lock, ShieldCheck, UserPlus } from "lucide-react";
+import { Eye, EyeOff, GraduationCap, Lock, ShieldCheck, UserPlus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuth } from "@/context/AuthContext";
+import { ApiError } from "@/services/apiClient";
 import { fetchBootstrapStatus } from "@/services/authService";
 
 export function LoginPage() {
@@ -17,10 +18,21 @@ export function LoginPage() {
   const [checkingBootstrap, setCheckingBootstrap] = useState(true);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!(field in prev)) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const fromPath =
     (location.state as { from?: string } | null)?.from && (location.state as { from?: string }).from !== "/login"
@@ -59,6 +71,7 @@ export function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setFieldErrors({});
     setSubmitting(true);
     try {
       if (needsBootstrap) {
@@ -76,7 +89,12 @@ export function LoginPage() {
       }
       navigate(fromPath, { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed.");
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "Authentication failed.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -129,12 +147,21 @@ export function LoginPage() {
                   id="auth-username"
                   type="text"
                   required
+                  minLength={needsBootstrap ? 3 : 1}
                   autoComplete="username"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    clearFieldError("username");
+                  }}
                   placeholder="controller_office"
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
                 />
+                {fieldErrors.username ? (
+                  <p className="text-[11px] font-medium text-rose-700">{fieldErrors.username}</p>
+                ) : needsBootstrap ? (
+                  <p className="text-[11px] text-slate-500">At least 3 characters, no spaces.</p>
+                ) : null}
               </div>
 
               {needsBootstrap ? (
@@ -148,10 +175,16 @@ export function LoginPage() {
                       type="text"
                       required
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        clearFieldError("full_name");
+                      }}
                       placeholder="Controller of Examinations"
                       className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
                     />
+                    {fieldErrors.full_name ? (
+                      <p className="text-[11px] font-medium text-rose-700">{fieldErrors.full_name}</p>
+                    ) : null}
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="auth-email" className="text-xs font-medium text-slate-700">
@@ -162,10 +195,16 @@ export function LoginPage() {
                       type="email"
                       required
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        clearFieldError("email");
+                      }}
                       placeholder="coe@university.edu"
                       className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
                     />
+                    {fieldErrors.email ? (
+                      <p className="text-[11px] font-medium text-rose-700">{fieldErrors.email}</p>
+                    ) : null}
                   </div>
                 </>
               ) : null}
@@ -174,17 +213,37 @@ export function LoginPage() {
                 <label htmlFor="auth-password" className="text-xs font-medium text-slate-700">
                   Password
                 </label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete={needsBootstrap ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 8 characters"
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
-                />
+                <div className="relative">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    minLength={needsBootstrap ? 8 : 1}
+                    autoComplete={needsBootstrap ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearFieldError("password");
+                    }}
+                    placeholder={needsBootstrap ? "At least 8 chars (letters + numbers)" : "Enter your password"}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 pr-10 text-sm text-slate-900 focus:border-[#1e3a5f] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 hover:text-slate-700"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {fieldErrors.password ? (
+                  <p className="text-[11px] font-medium text-rose-700">{fieldErrors.password}</p>
+                ) : needsBootstrap ? (
+                  <p className="text-[11px] text-slate-500">
+                    Minimum 8 characters, including at least one letter and one number.
+                  </p>
+                ) : null}
               </div>
 
               <Button type="submit" disabled={submitting || checkingBootstrap} className="w-full">

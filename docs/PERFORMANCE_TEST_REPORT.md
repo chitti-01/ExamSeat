@@ -1,11 +1,26 @@
 # ExamSeat — Performance Benchmark Report
 
-## 1. Benchmark Methodology & Environment Disclosure
-- **Script**: [`perf_bench_5.py`](file:///C:/Users/chitt/.gemini/antigravity/brain/207e648d-25b2-4a99-8024-ad5e2c4999fc/scratch/perf_bench_5.py) (executed via `E:\ExamSeat\backend\.venv\Scripts\python.exe`, Python 3.13.6)
-- **Database Engine Measured**: SQLite 3 in-memory (`StaticPool`) — Docker Desktop Linux Engine (`npipe:////./pipe/dockerDesktopLinuxEngine`) was offline on the benchmark Windows workstation, so PostgreSQL 16 disk I/O and network round-trip latency are not represented in the DB commit timings below.
-- **Scenario Setup**: 4 engineering branches (`208`, `209`, `210`, `211`), 60 active seats per room (`20` three-seater benches per room), equal branch split across `N` eligible students, full provisional deterministic regular allocation commit + in-memory export generation, measured using `time.perf_counter()` and `tracemalloc.get_traced_memory()`.
+## 1. Benchmark Methodology
+Both SQLite 3 (in-memory) and **live PostgreSQL 16 (`examseat-postgres-dev`)** were benchmarked across **100, 500, 1,000, 2,000, and 5,000 students** (4 engineering branches `208`/`209`/`210`/`211`, 60 active seats per room across 20 three-seater benches per room, Python 3.13.6). All timings measure wall-clock seconds (`time.perf_counter()`), and peak Python allocation memory was tracked with `tracemalloc.get_traced_memory()`.
 
-## 2. Measured Scale Results (100 – 5,000 Students)
+---
+
+## 2. Measured Live PostgreSQL 16 Scale Results (Temporary DB `examseat_perf_verify`)
+- **Script**: [`pg_perf_bench.py`](file:///C:/Users/chitt/.gemini/antigravity/brain/207e648d-25b2-4a99-8024-ad5e2c4999fc/scratch/pg_perf_bench.py)
+- Includes end-to-end Excel student upload/preview/commit (`StudentImportService`), readiness validation, regular seating allocation + PostgreSQL persistence, Master `.xlsx` generation, Master `.pdf` generation, All-Room `.pdf` generation, and grouped `/api/v1/dashboard/summary` query latency.
+
+| Students (`N`) | Rooms | Allocated | Student Excel Import (s) | Readiness Check (s) | Allocation + Commit (s) | Master XLSX (s) | Master PDF (s) | All-Room PDF (s) | Dashboard Summary (s) | Peak Traced Mem (MB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 2 | 100 | 2.1717 | 0.6194 | 0.9325 | 0.6793 | 0.1575 | 2.4822 | 0.3993 | 8.42 |
+| 500 | 10 | 500 | 8.4800 | 1.1264 | 2.8577 | 2.2675 | 0.2328 | 11.5221 | 0.3608 | 15.94 |
+| 1,000 | 19 | 1,000 | 13.4626 | 1.5393 | 4.1713 | 3.0294 | 0.2227 | 17.6428 | 0.2868 | 27.69 |
+| 2,000 | 37 | 2,000 | 24.8315 | 3.3519 | 8.4954 | 6.6230 | 0.4498 | 29.8045 | 0.2936 | 49.33 |
+| 5,000 | 92 | 5,000 | 56.8278 | 6.7362 | 19.5833 | 13.2914 | 0.6994 | 73.2279 | 0.3125 | 96.30 |
+
+---
+
+## 3. Baseline SQLite In-Memory Results
+- **Script**: [`perf_bench_5.py`](file:///C:/Users/chitt/.gemini/antigravity/brain/207e648d-25b2-4a99-8024-ad5e2c4999fc/scratch/perf_bench_5.py)
 
 | Students (`N`) | Rooms | Allocated | Readiness Check (s) | Allocation + Commit (s) | Master Workbook XLSX (s) | Master Report PDF (s) | All-Room Seating PDF (s) | XLSX Size (KB) | Master PDF (KB) | Room PDF (KB) | Peak Traced Mem (MB) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -15,10 +30,9 @@
 | 2,000 | 37 | 2,000 | 2.2093 | 3.3490 | 4.6038 | 0.2634 | 25.3854 | 108.8 | 7.7 | 281.1 | 35.51 |
 | 5,000 | 92 | 5,000 | 5.7061 | 8.2835 | 10.8324 | 0.5194 | 59.5275 | 253.6 | 12.2 | 694.3 | 63.57 |
 
-## 3. Operational Observations & Scaling Guidance
-1. **AllocationThroughput**: Even at **5,000 students / 92 rooms**, deterministic regular allocation and assignment persistence complete in **8.28 s** with only **63.57 MB** peak Python allocation memory.
-2. **Excel Workbook Export**: The 7-sheet `master_workbook_xlsx` scales linearly with student rows (**10.83 s** for 5,000 students, **253.6 KB** output).
-3. **PDF Generation Characteristics**:
-   - Controller `master_report_pdf` completes in **0.52 s** for 5,000 students (`92` room summary rows).
-   - Full-campus `room_seating_pdf` across **92 rooms simultaneously** takes **59.53 s** (~0.65 s per 60-seat room Platypus table). [`nginx.conf`](file:///e:/ExamSeat/frontend/nginx.conf) configures `proxy_read_timeout 120s` to accommodate campus-wide PDF requests without gateway timeouts, and room-filtered exports (`room_id`) run in under 1 second per hall.
-4. **PostgreSQL Production Note**: Re-run an end-to-end scale smoke test against PostgreSQL 16 once the production/staging container host is online to confirm connection-pool latency under concurrent multi-user load.
+---
+
+## 4. Operational Findings & Scaling Architecture Notes
+1. **Dashboard Summary Aggregation**: Thanks to grouped SQLAlchemy `COUNT`/`GROUP BY` aggregations in [`dashboard_service.py`](file:///e:/ExamSeat/backend/app/services/dashboard_service.py) without N+1 queries, `/api/v1/dashboard/summary` consistently returns in **`~0.29–0.40 s`** on live PostgreSQL 16 from 100 through **5,000 students**.
+2. **Seating Allocation Engine Throughput**: Full regular seating allocation and PostgreSQL persistence for **5,000 students / 92 rooms** finishes in **19.58 s** (with `tracemalloc` active) and stays under **96.3 MB** peak Python memory.
+3. **Full-Campus PDF Generation**: `master_report_pdf` runs in **0.70 s** at 5,000 students. Generating all 92 room tables together in `room_seating_pdf` takes **73.23 s** (~0.80 s per 60-seat room Platypus layout), safely inside the **120 s** Nginx `proxy_read_timeout` in [`nginx.conf`](file:///e:/ExamSeat/frontend/nginx.conf), while single-hall downloads (`room_id`) complete in under 1 s.

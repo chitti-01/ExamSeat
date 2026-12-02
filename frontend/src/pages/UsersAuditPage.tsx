@@ -25,7 +25,13 @@ const ROLE_OPTIONS: UserRole[] = [
   "VIEWER",
 ];
 
-export function UsersAuditPage() {
+interface UsersAuditPageProps {
+  mode?: "all" | "users" | "audit";
+}
+
+export function UsersAuditPage({ mode = "all" }: UsersAuditPageProps) {
+  const showUsers = mode === "all" || mode === "users";
+  const showAudit = mode === "all" || mode === "audit";
   const queryClient = useQueryClient();
   const [roleFilter, setRoleFilter] = useState("");
   const [auditActionFilter, setAuditActionFilter] = useState("");
@@ -41,11 +47,13 @@ export function UsersAuditPage() {
   const usersQuery = useQuery({
     queryKey: ["users", roleFilter],
     queryFn: () => fetchUsers({ role: roleFilter || undefined }),
+    enabled: showUsers,
   });
 
   const auditQuery = useQuery({
     queryKey: ["system-audit-logs", auditActionFilter],
     queryFn: () => fetchSystemAuditLogs({ action: auditActionFilter || undefined, page: 1, page_size: 40 }),
+    enabled: showAudit,
   });
 
   const roomsQuery = useRooms({ page: 1, page_size: 100 });
@@ -105,10 +113,16 @@ export function UsersAuditPage() {
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-semibold tracking-tight text-slate-900">
-          Users, RBAC &amp; System Audit Trail
+          {mode === "audit"
+            ? "System Operational Audit Logs"
+            : mode === "users"
+              ? "User Management & RBAC Roles"
+              : "Users, RBAC & System Audit Trail"}
         </h2>
         <p className="text-sm text-slate-500">
-          Manage examination office staff roles, invigilator room assignments, and review immutable operational audit logs.
+          {mode === "audit"
+            ? "Review immutable operational audit events across logins, allocations, approvals, reports, and policy edits."
+            : "Manage examination office staff roles, invigilator room assignments, and account status."}
         </p>
       </div>
 
@@ -125,7 +139,9 @@ export function UsersAuditPage() {
         </div>
       ) : null}
 
-      <Card>
+      {showUsers ? (
+        <>
+          <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <UserPlus className="h-4 w-4 text-[#1e3a5f]" />
@@ -191,9 +207,10 @@ export function UsersAuditPage() {
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 8 characters"
+                placeholder="At least 8 chars (letters + numbers)"
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm"
               />
+              <p className="text-[11px] text-slate-500">Min 8 characters, at least 1 letter and 1 number.</p>
             </div>
 
             <div className="space-y-1">
@@ -334,8 +351,11 @@ export function UsersAuditPage() {
           )}
         </CardContent>
       </Card>
+        </>
+      ) : null}
 
-      <Card>
+      {showAudit ? (
+        <Card>
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="text-base">System Audit Trail</CardTitle>
@@ -392,6 +412,7 @@ export function UsersAuditPage() {
           )}
         </CardContent>
       </Card>
+      ) : null}
     </div>
   );
 }

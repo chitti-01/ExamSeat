@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     benches,
     blocks,
     branches,
+    dashboard,
     elective_groups,
     eligibilities,
     examination_imports,
@@ -26,6 +27,7 @@ settings = get_settings()
 
 api_v1_router = APIRouter(prefix=settings.api_v1_prefix)
 api_v1_router.include_router(health.router)
+api_v1_router.include_router(dashboard.router)
 api_v1_router.include_router(auth.router)
 api_v1_router.include_router(users.users_router)
 api_v1_router.include_router(users.audit_router)

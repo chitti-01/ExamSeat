@@ -7,6 +7,7 @@ import { AuthProvider } from "@/context/AuthContext";
 import { LoginPage } from "@/pages/LoginPage";
 import { UsersAuditPage } from "@/pages/UsersAuditPage";
 import * as authService from "@/services/authService";
+import { ApiError } from "@/services/apiClient";
 import * as roomService from "@/services/roomService";
 import type { AuthUser, SystemAuditLogEntry } from "@/types/auth";
 
@@ -86,6 +87,51 @@ describe("LoginPage & UsersAuditPage", () => {
           email: "coe@examseat.test",
         }),
       );
+    });
+  });
+
+  it("displays field-specific backend 422 validation errors in LoginPage", async () => {
+    vi.spyOn(authService, "fetchBootstrapStatus").mockResolvedValue({
+      needs_bootstrap: true,
+      user_count: 0,
+    });
+    vi.spyOn(authService, "bootstrapSuperAdmin").mockRejectedValue(
+      new ApiError(
+        "Password must be at least 8 characters and include at least one letter and one number.",
+        422,
+        null,
+        {
+          password: "Password must be at least 8 characters and include at least one letter and one number.",
+        },
+      ),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <MemoryRouter>
+            <LoginPage />
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Initial Super Admin Setup")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "coe_admin" } });
+    fireEvent.change(screen.getByLabelText("Full Name"), { target: { value: "Controller Admin" } });
+    fireEvent.change(screen.getByLabelText("Official Email"), { target: { value: "coe@examseat.test" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "onlyletters" } });
+    fireEvent.click(screen.getByRole("button", { name: /Create Super Admin & Enter/i }));
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText(/Password must be at least 8 characters and include at least one letter and one number\./i)
+          .length,
+      ).toBeGreaterThanOrEqual(2);
     });
   });
 

@@ -13,6 +13,41 @@ from app.core.logging import request_id_ctx
 
 logger = logging.getLogger("examseat.exceptions")
 
+_SENSITIVE_VALIDATION_FIELDS = frozenset(
+    {"password", "new_password", "current_password", "secret", "token", "api_key"}
+)
+
+
+def _format_validation_errors(raw_errors: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]], dict[str, str]]:
+    """Build sanitized, field-level validation details without leaking secret inputs."""
+    sanitized_errors: list[dict[str, Any]] = []
+    field_errors: dict[str, str] = {}
+    summary_parts: list[str] = []
+
+    for err in raw_errors:
+        loc_parts = [str(part) for part in err.get("loc", ()) if part not in {"body", "query", "path"}]
+        field_key = ".".join(loc_parts) if loc_parts else "request"
+        raw_msg = str(err.get("msg") or "Invalid value.")
+        clean_msg = raw_msg.removeprefix("Value error, ").strip() or "Invalid value."
+
+        item = {key: val for key, val in err.items() if key != "input"}
+        is_sensitive = any(part.lower() in _SENSITIVE_VALIDATION_FIELDS for part in loc_parts)
+        if is_sensitive:
+            item["input"] = "[REDACTED]"
+        elif "input" in err:
+            item["input"] = err["input"]
+
+        item["field"] = field_key
+        item["msg"] = clean_msg
+        sanitized_errors.append(item)
+
+        if field_key not in field_errors:
+            field_errors[field_key] = clean_msg
+            summary_parts.append(clean_msg if len(raw_errors) == 1 else f"{field_key}: {clean_msg}")
+
+    summary_message = "; ".join(summary_parts) if summary_parts else "Request validation failed."
+    return summary_message, sanitized_errors, field_errors
+
 
 class AppException(Exception):
     """Base domain/application exception mapped to a structured JSON error envelope."""
@@ -171,13 +206,18 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_exception(_request: Request, exc: RequestValidationError) -> JSONResponse:
-        logger.info("Request validation failed", extra={"error_count": len(exc.errors())})
+        encoded_errors = jsonable_encoder(exc.errors())
+        summary_message, sanitized_errors, field_errors = _format_validation_errors(encoded_errors)
+        logger.info(
+            "Request validation failed",
+            extra={"error_count": len(sanitized_errors), "fields": list(field_errors.keys())},
+        )
         return JSONResponse(
             status_code=422,
             content=_error_payload(
                 "VALIDATION_ERROR",
-                "Request validation failed.",
-                {"errors": jsonable_encoder(exc.errors())},
+                summary_message,
+                {"errors": sanitized_errors, "field_errors": field_errors},
             ),
             headers={"X-Request-ID": request_id_ctx.get()},
         )

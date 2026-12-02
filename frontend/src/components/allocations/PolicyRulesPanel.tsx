@@ -114,7 +114,8 @@ export function PolicyRulesPanel() {
                       </div>
                       <p className="text-xs text-slate-600">{rule.description}</p>
                       <p className="text-[11px] text-slate-500">
-                        Source: {rule.source_or_justification}
+                        Source: {rule.source_or_justification} · Updated:{" "}
+                        {new Date(rule.updated_at).toLocaleString()}
                       </p>
                     </div>
 

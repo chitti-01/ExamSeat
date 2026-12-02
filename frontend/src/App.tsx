@@ -51,7 +51,15 @@ export function App() {
                 path="/users"
                 element={
                   <ProtectedRoute allowedRoles={["SUPER_ADMIN", "EXAM_CONTROLLER"]}>
-                    <UsersAuditPage />
+                    <UsersAuditPage mode="users" />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/audit-logs"
+                element={
+                  <ProtectedRoute allowedRoles={["SUPER_ADMIN", "EXAM_CONTROLLER"]}>
+                    <UsersAuditPage mode="audit" />
                   </ProtectedRoute>
                 }
               />

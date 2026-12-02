@@ -333,3 +333,138 @@ def test_rbac_matrix_and_invigilator_idor_scoping(
         },
     )
     assert r1_report.status_code == 201
+
+
+def test_bootstrap_validation_rollback_persistence_and_login_workflow(
+    anon_api_client: TestClient,
+    db_session: Session,
+    test_settings,
+    caplog,
+) -> None:
+    from unittest.mock import patch
+    from app.schemas.auth import BootstrapAdminRequest
+    from app.services.auth_service import AuthService
+
+    # 1. Invalid email rejected with field-specific 422
+    bad_email = anon_api_client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "coe_root",
+            "email": "not-an-email",
+            "full_name": "Controller Admin",
+            "password": "StrongPassword123",
+        },
+    )
+    assert bad_email.status_code == 422
+    assert "email" in bad_email.json()["error"]["details"]["field_errors"]
+
+    # 2. Missing username rejected with 422
+    missing_user = anon_api_client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "email": "coe@examseat.test",
+            "full_name": "Controller Admin",
+            "password": "StrongPassword123",
+        },
+    )
+    assert missing_user.status_code == 422
+    assert "username" in missing_user.json()["error"]["details"]["field_errors"]
+
+    # 3. Missing / whitespace-only full_name rejected with 422
+    blank_name = anon_api_client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "coe_root",
+            "email": "coe@examseat.test",
+            "full_name": "   ",
+            "password": "StrongPassword123",
+        },
+    )
+    assert blank_name.status_code == 422
+    assert "full_name" in blank_name.json()["error"]["details"]["field_errors"]
+
+    # 4. Invalid password (letters-only or digits-only) rejected with 422 & password redacted
+    secret_attempt = "OnlyLettersSecretPassword"
+    caplog.clear()
+    bad_pw = anon_api_client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "coe_root",
+            "email": "coe@examseat.test",
+            "full_name": "Controller Admin",
+            "password": secret_attempt,
+        },
+    )
+    assert bad_pw.status_code == 422
+    pw_payload = bad_pw.json()
+    assert "password" in pw_payload["error"]["details"]["field_errors"]
+    assert "letter" in pw_payload["error"]["message"].lower()
+    assert secret_attempt not in bad_pw.text
+    assert secret_attempt not in caplog.text
+
+    # 5. Database transaction rollback check on failure during bootstrap_super_admin
+    with patch("app.services.auth_service.record_system_audit", side_effect=RuntimeError("audit write failed")):
+        try:
+            AuthService().bootstrap_super_admin(
+                db_session,
+                BootstrapAdminRequest(
+                    username="rollback_admin",
+                    email="rb@examseat.test",
+                    full_name="Rollback Test",
+                    password="StrongPassword123",
+                ),
+                settings=test_settings,
+            )
+            raise AssertionError("Expected RuntimeError during simulated audit failure")
+        except RuntimeError:
+            pass
+    assert db_session.query(User).count() == 0
+
+    # 6. Valid initial Super Admin creation persists to DB & assigns SUPER_ADMIN role
+    created = anon_api_client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "COE_Root",
+            "email": "COE@ExamSeat.Test",
+            "full_name": "  Controller of Examinations  ",
+            "password": "StrongPassword123",
+        },
+    )
+    assert created.status_code == 201, created.text
+    created_data = created.json()
+    assert created_data["user"]["username"] == "coe_root"
+    assert created_data["user"]["email"] == "coe@examseat.test"
+    assert created_data["user"]["full_name"] == "Controller of Examinations"
+    assert created_data["user"]["role"] == "SUPER_ADMIN"
+
+    # Confirm persisted row in database
+    db_user = db_session.query(User).filter(User.username == "coe_root").first()
+    assert db_user is not None
+    assert db_user.role == "SUPER_ADMIN"
+    assert db_user.is_active is True
+
+    # 7. Duplicate / subsequent bootstrap attempts blocked with 409 and bootstrap-status false
+    status_res = anon_api_client.get("/api/v1/auth/bootstrap-status")
+    assert status_res.status_code == 200
+    assert status_res.json() == {"needs_bootstrap": False, "user_count": 1}
+
+    dup = anon_api_client.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "username": "second_admin",
+            "email": "second@examseat.test",
+            "full_name": "Second Admin",
+            "password": "StrongPassword123",
+        },
+    )
+    assert dup.status_code == 409
+
+    # 8. Login using newly created administrator & verify /me and SUPER_ADMIN /users access
+    login_res = anon_api_client.post(
+        "/api/v1/auth/login",
+        json={"username": "coe_root", "password": "StrongPassword123"},
+    )
+    assert login_res.status_code == 200, login_res.text
+    token = login_res.json()["access_token"]
+    assert anon_api_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert anon_api_client.get("/api/v1/users", headers={"Authorization": f"Bearer {token}"}).status_code == 200

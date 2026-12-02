@@ -15,10 +15,10 @@
 
 | Category | Classification | Notes |
 | --- | --- | --- |
-| Application Codebase (Phases 1–5) | **IMPLEMENTED & TESTED** | Automated backend (`pytest`), frontend (`vitest`), `tsc`, and `vite build` executed and verified on final branch state. |
-| Production Docker & Compose Packaging | **PRODUCTION-READY** | `docker-compose.prod.yml` YAML validated via `docker compose config`; Docker daemon was offline on this Windows host so live container image builds (`up --build`) remain to be executed on the target Docker host. |
-| Institutional Policy Confirmation (`V-01`–`V-10`) | **PENDING EXTERNAL CONFIRMATION** | Formal written sign-off required from Controller of Examinations in [`UNIVERSITY_SEATING_RULE_CONFIRMATION.md`](file:///e:/ExamSeat/docs/UNIVERSITY_SEATING_RULE_CONFIRMATION.md). |
-| Target Host Deployment & Merge to `main` | **PENDING (NOT DEPLOYED)** | Requires provisioning target Linux/PostgreSQL server, populating `.env.production`, and merging approved PR into `main`. |
+| Application Codebase (Phases 1–5) | **IMPLEMENTED & TESTED** | Automated backend (`48` pytest passed), frontend (`16` Vitest passed across 7 files, `tsc` + `vite build` clean), and 31-step + 18-negative live PostgreSQL 16 E2E verified. |
+| Production Docker & Compose Packaging | **PRODUCTION-READY** | `docker compose -f infrastructure/docker-compose.prod.yml config --quiet` validated (exit `0`), and both multi-stage `backend/Dockerfile` (`examseat-backend:verify`) and `frontend/Dockerfile` (`examseat-frontend:verify`) built cleanly. |
+| Institutional Policy Confirmation (`V-01`–`V-10`) | **PENDING UNIVERSITY CONFIRMATION** | Formal written sign-off required from Controller of Examinations in [`UNIVERSITY_SEATING_RULE_CONFIRMATION.md`](file:///e:/ExamSeat/docs/UNIVERSITY_SEATING_RULE_CONFIRMATION.md). |
+| Target Host Deployment & Merge to `main` | **PREPARED, NOT DEPLOYED** | Requires provisioning target Linux/PostgreSQL server, populating `.env.production`, and merging approved PR into `main`. |
 
 ## 4. Recommended Day-1 Operator Checklist
 1. Execute PR merge review of `feature/final-production-readiness` into `main` on GitHub.

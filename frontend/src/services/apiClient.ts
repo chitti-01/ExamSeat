@@ -1,12 +1,19 @@
 export class ApiError extends Error {
   public readonly status: number;
   public readonly payload: unknown;
+  public readonly fieldErrors: Record<string, string>;
 
-  constructor(message: string, status: number, payload: unknown = null) {
+  constructor(
+    message: string,
+    status: number,
+    payload: unknown = null,
+    fieldErrors: Record<string, string> = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.payload = payload;
+    this.fieldErrors = fieldErrors;
   }
 }
 
@@ -37,14 +44,65 @@ export function getApiBaseUrl(): string {
   return API_BASE_URL;
 }
 
-function extractErrorMessage(status: number, payload: unknown): string {
+function extractErrorInfo(
+  status: number,
+  payload: unknown,
+): { message: string; fieldErrors: Record<string, string> } {
+  const fieldErrors: Record<string, string> = {};
   if (payload && typeof payload === "object" && "error" in payload) {
-    const err = (payload as { error?: { message?: unknown } }).error;
+    const err = (
+      payload as {
+        error?: {
+          message?: unknown;
+          details?: {
+            field_errors?: Record<string, unknown>;
+            errors?: Array<{ field?: unknown; loc?: unknown[]; msg?: unknown }>;
+          };
+        };
+      }
+    ).error;
+
+    if (err?.details?.field_errors && typeof err.details.field_errors === "object") {
+      for (const [k, v] of Object.entries(err.details.field_errors)) {
+        if (typeof v === "string" && v.trim()) {
+          fieldErrors[k] = v.trim();
+        }
+      }
+    }
+
+    if (Array.isArray(err?.details?.errors)) {
+      for (const item of err.details.errors) {
+        const locField = Array.isArray(item.loc)
+          ? item.loc.filter((part) => part !== "body" && part !== "query" && part !== "path").join(".")
+          : "";
+        const field = typeof item.field === "string" && item.field ? item.field : locField;
+        const msg =
+          typeof item.msg === "string"
+            ? item.msg.replace(/^Value error,\s*/i, "").trim()
+            : "";
+        if (field && msg && !fieldErrors[field]) {
+          fieldErrors[field] = msg;
+        }
+      }
+    }
+
+    const fieldMessages = Object.values(fieldErrors);
+    if (
+      err &&
+      typeof err.message === "string" &&
+      err.message.trim() &&
+      !(err.message.trim() === "Request validation failed." && fieldMessages.length > 0)
+    ) {
+      return { message: err.message, fieldErrors };
+    }
+    if (fieldMessages.length > 0) {
+      return { message: fieldMessages.join("; "), fieldErrors };
+    }
     if (err && typeof err.message === "string" && err.message.trim()) {
-      return err.message;
+      return { message: err.message, fieldErrors };
     }
   }
-  return `Request failed with status ${status}`;
+  return { message: `Request failed with status ${status}`, fieldErrors };
 }
 
 export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -80,7 +138,8 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     }
 
     if (!response.ok) {
-      throw new ApiError(extractErrorMessage(response.status, body), response.status, body);
+      const { message, fieldErrors } = extractErrorInfo(response.status, body);
+      throw new ApiError(message, response.status, body, fieldErrors);
     }
 
     return body as T;
