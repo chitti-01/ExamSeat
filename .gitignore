@@ -1,0 +1,46 @@
+# Environment files
+.env
+backend/.env
+frontend/.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python / Backend
+backend/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Temporary files, logs, database dumps & secrets
+*.log
+*.tmp
+*.temp
+tmp/
+backend/tmp/
+*.sql
+*.dump
+*.bak
+*.pem
+*.key
+*.p12
+*.crt
+secrets/
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+desktop.ini

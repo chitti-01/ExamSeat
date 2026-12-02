@@ -1,0 +1,14 @@
+services:
+  postgres:
+    container_name: examseat-postgres-dev
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    command:
+      - "postgres"
+      - "-c"
+      - "log_statement=ddl"
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
