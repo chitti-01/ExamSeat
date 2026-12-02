@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     db_max_overflow: int = 10
     db_echo: bool = False
 
+    import_temp_dir: str = "tmp/imports"
+    import_max_file_size_mb: int = 10
+    usn_patterns_json: str | None = None
+
     @property
     def cors_origins_list(self) -> list[str]:
         """Return configured CORS origins as a cleaned list."""

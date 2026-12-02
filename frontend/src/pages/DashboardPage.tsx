@@ -16,56 +16,30 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { useApiHealth, useDatabaseHealth } from "@/hooks/useHealth";
+import { useStudentStats } from "@/hooks/useStudents";
 import { getApiBaseUrl } from "@/services/healthService";
-
-const PLACEHOLDER_STATS = [
-  {
-    title: "Total Students",
-    value: "—",
-    helperText: "Placeholder metric. Will reflect active student master records after Phase 2 import.",
-    icon: Users,
-  },
-  {
-    title: "Available Rooms",
-    value: "—",
-    helperText: "Placeholder metric. Capacity will derive from physical bench configurations.",
-    icon: Building2,
-  },
-  {
-    title: "Upcoming Examinations",
-    value: "—",
-    helperText: "Placeholder metric. Scheduled examination sessions will appear once configured.",
-    icon: CalendarDays,
-  },
-  {
-    title: "Generated Seating Plans",
-    value: "—",
-    helperText: "Placeholder metric. Regular and elective seating outputs arrive in Phases 3–4.",
-    icon: TableProperties,
-  },
-] as const;
 
 const PHASE_WORKFLOW_ITEMS = [
   {
-    phase: "Phase 1 (Active)",
+    phase: "Phase 1 (Complete)",
     title: "Foundation, Health API & Dashboard Shell",
-    status: "In Progress",
+    status: "Done",
     detail: "FastAPI core, PostgreSQL Docker Compose, Alembic baseline, and React admin layout.",
   },
   {
-    phase: "Phase 2",
-    title: "Master Data: Students, Blocks & Rooms",
-    status: "Planned",
-    detail: "Reusable student registry, USN mapping rules, and bench-derived room capacities.",
+    phase: "Phase 2 (Active)",
+    title: "Student Master & Guided Excel Import",
+    status: "In Progress",
+    detail: "Reusable student registry, configurable branches, USN parser, and Excel import wizard.",
   },
   {
     phase: "Phase 3",
-    title: "Regular Examination Seating Engine",
+    title: "Blocks, Rooms & Regular Examination Seating",
     status: "Planned",
-    detail: "3-seater (Senior–Junior–Senior) and 2-seater (Junior–Senior) allocation workflow.",
+    detail: "Bench-derived capacities and 3-seater / 2-seater regular allocation workflow.",
   },
   {
-    phase: "Phase 4",
+    phase: "Phase 4–5",
     title: "Elective Seating & Official Reports",
     status: "Planned",
     detail: "Room-grouped elective allocation plus Excel (OpenPyXL) and PDF (ReportLab) exports.",
@@ -75,14 +49,50 @@ const PHASE_WORKFLOW_ITEMS = [
 export function DashboardPage() {
   const apiHealth = useApiHealth();
   const dbHealth = useDatabaseHealth();
+  const studentStats = useStudentStats();
 
   const handleRefreshHealth = () => {
     void apiHealth.refetch();
     void dbHealth.refetch();
+    void studentStats.refetch();
   };
 
   const apiConnected = apiHealth.isSuccess && apiHealth.data.status === "ok";
   const dbConnected = dbHealth.isSuccess && dbHealth.data.database === "connected";
+  const hasLiveStudentCount = studentStats.isSuccess;
+
+  const statCards = [
+    {
+      title: "Total Students",
+      value: hasLiveStudentCount ? studentStats.data.total_students.toLocaleString() : "—",
+      helperText: hasLiveStudentCount
+        ? `${studentStats.data.active_students} active across ${studentStats.data.active_branches} configured branch(es).`
+        : "Connect to the API/database to display live student master counts.",
+      icon: Users,
+      isPlaceholder: !hasLiveStudentCount,
+    },
+    {
+      title: "Available Rooms",
+      value: "—",
+      helperText: "Placeholder metric. Capacity will derive from physical bench configurations in Phase 3.",
+      icon: Building2,
+      isPlaceholder: true,
+    },
+    {
+      title: "Upcoming Examinations",
+      value: "—",
+      helperText: "Placeholder metric. Scheduled examination sessions will appear once configured.",
+      icon: CalendarDays,
+      isPlaceholder: true,
+    },
+    {
+      title: "Generated Seating Plans",
+      value: "—",
+      helperText: "Placeholder metric. Regular and elective seating outputs arrive in Phases 3–4.",
+      icon: TableProperties,
+      isPlaceholder: true,
+    },
+  ] as const;
 
   return (
     <div className="space-y-6">
@@ -111,21 +121,20 @@ export function DashboardPage() {
       <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#1e3a5f]" />
         <div className="text-xs leading-relaxed text-slate-600">
-          <span className="font-semibold text-slate-800">Phase 1 Foundation Notice:</span> All statistic cards below
-          are explicit placeholders with no fabricated university data. Live counts and allocation workflows will be
-          enabled once master data schemas and verified rules are implemented in subsequent phases.
+          <span className="font-semibold text-slate-800">Phase 2 Active:</span> Student Management is now backed by
+          PostgreSQL. Room, Examination, and Seating Plan metrics remain explicit placeholders until Phases 3–4.
         </div>
       </div>
 
       <section aria-label="Dashboard Placeholder Statistics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {PLACEHOLDER_STATS.map((stat) => (
+        {statCards.map((stat) => (
           <StatCard
             key={stat.title}
             title={stat.title}
             value={stat.value}
             helperText={stat.helperText}
             icon={stat.icon}
-            isPlaceholder
+            isPlaceholder={stat.isPlaceholder}
           />
         ))}
       </section>
@@ -206,7 +215,7 @@ export function DashboardPage() {
                     <p className="text-sm font-medium text-slate-900">{item.title}</p>
                     <p className="text-xs text-slate-500">{item.detail}</p>
                   </div>
-                  <Badge variant={idx === 0 ? "default" : "outline"} className="shrink-0">
+                  <Badge variant={idx === 0 ? "success" : idx === 1 ? "default" : "outline"} className="shrink-0">
                     {item.status}
                   </Badge>
                 </div>
